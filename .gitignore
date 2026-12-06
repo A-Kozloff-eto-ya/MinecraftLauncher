@@ -1,0 +1,41 @@
+# Local dependencies and caches
+/.venv/
+/venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+node_modules/
+
+# Game files, local work, and generated installers
+/data/
+/build/
+/dist/
+/diagnostics/
+/mega-boxes/
+/MVP_REQUIREMENTS.md
+/assets/twilight-valley.png
+/assets/PixelifySans*
+/assets/MinecraftTitleCyrillic*
+*.log
+*.tmp
+*.exe
+*.msi
+*.jar
+*.mrpack
+
+# Deployment state and credentials
+.vercel/
+.env
+.env.*
+!.env.example
+publish-keys.json
+*.pem
+*.pfx
+
+# Editors and OS files
+.idea/
+.vscode/
+Thumbs.db
+Desktop.ini
+.DS_Store

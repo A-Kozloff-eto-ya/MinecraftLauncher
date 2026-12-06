@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f5ec">
+    <title>Скины игроков · Minecraft Launcher</title>
+    <link rel="stylesheet" href="/gallery.css">
+    <script type="module" src="/gallery.js"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <a class="brand wrap" href="/"><span class="brand-icon" aria-hidden="true"></span>Minecraft Launcher</a>
+    </header>
+    <main class="wrap">
+      <section class="hero" aria-labelledby="page-title">
+        <div class="hero-copy">
+          <h1 id="page-title">Скины игроков</h1>
+          <p>Посмотри скины и плащи, опубликованные через лаунчер.</p>
+        </div>
+        <div class="hero-art" aria-hidden="true"><div class="shirt"><div class="shirt-neck"></div><div class="shirt-pocket"></div></div></div>
+      </section>
+
+      <section class="catalog" aria-labelledby="catalog-title">
+        <div class="catalog-bar">
+          <h2 id="catalog-title">Каталог</h2>
+          <form id="search" role="search">
+            <label class="sr-only" for="query">Начало игрового ника</label>
+            <input id="query" name="q" type="search" maxlength="16" placeholder="Начало игрового ника" autocomplete="off" spellcheck="false">
+            <button type="submit">Найти</button>
+          </form>
+        </div>
+        <noscript><p class="notice">Включи JavaScript, чтобы открыть каталог.</p></noscript>
+        <ul class="gallery" id="gallery"></ul>
+        <p class="notice" id="status" role="status" hidden></p>
+        <button class="more" id="more" type="button" hidden>Показать ещё</button>
+      </section>
+
+      <footer>Добавить свой скин можно на вкладке «Персонаж» в лаунчере.</footer>
+    </main>
+
+    <template id="player-card">
+      <li class="card">
+        <button type="button" class="player">
+          <span class="stage"></span>
+          <span class="player-meta">
+            <span class="player-name"></span>
+            <span class="player-kind"></span>
+          </span>
+          <span class="arrow" aria-hidden="true">↗</span>
+        </button>
+      </li>
+    </template>
+
+    <dialog id="details" aria-labelledby="player-title">
+      <div class="details-header">
+        <h2 id="player-title"></h2>
+        <form method="dialog"><button class="close" type="submit" aria-label="Закрыть" autofocus>×</button></form>
+      </div>
+      <div class="details-views" id="views"></div>
+      <div class="downloads" id="downloads"></div>
+    </dialog>
+  </body>
+</html>

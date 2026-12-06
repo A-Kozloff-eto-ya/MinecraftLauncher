@@ -1,0 +1,679 @@
+from __future__ import annotations
+
+import hashlib
+from collections import defaultdict, deque
+import json
+import os
+import re
+import shutil
+import ssl
+import subprocess
+import tempfile
+import uuid
+import zipfile
+from dataclasses import dataclass, replace
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import Request, urlopen
+
+import certifi
+import minecraft_launcher_lib as minecraft
+from game_io import limit_installer_io
+from operation import checked_chunks, checkpoint, finish_operation
+
+
+VERSION_MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+MODRINTH_API = "https://api.modrinth.com/v2"
+NEOFORGE_VERSIONS = "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge"
+MODRINTH_SORTS = {"relevance", "downloads", "follows", "newest", "updated"}
+USER_AGENT = "MinecraftSoloLauncher-Windows/1.0"
+LOADERS = {"Vanilla": "vanilla", "Fabric": "fabric", "Forge": "forge", "NeoForge": "neoforge"}
+SERVER_ENVIRONMENTS = {"server_only", "server_only_client_optional", "dedicated_server_only"}
+SPECIAL_FILENAMES = re.compile(r"[<>:\"/\\|?*\x00-\x1f]")
+RESERVED_FILENAMES = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)", re.I)
+TLS_CONTEXT = ssl.create_default_context(cafile=certifi.where())
+TLS_CONTEXT.load_default_certs()
+
+
+class LauncherError(Exception):
+    pass
+
+
+def safe_filename(name: str) -> str:
+    if (not name or name.endswith((".", " ")) or SPECIAL_FILENAMES.search(name)
+            or RESERVED_FILENAMES.match(name)):
+        raise LauncherError(f"Недопустимое имя файла: {name!r}")
+    return name
+
+
+def read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return default
+
+
+def write_json(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, filename = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    temp = Path(filename)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(data, stream, ensure_ascii=False, indent=2)
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def get_url(url: str, *, timeout: float = 20, json_body=None):
+    checkpoint()
+    headers = {"User-Agent": USER_AGENT}
+    data = None
+    if json_body is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(json_body).encode("utf-8")
+    hostname = urlsplit(url).hostname
+    error_source = "каталог модов" if hostname in {"api.modrinth.com", "cdn.modrinth.com"} else hostname
+    try:
+        return urlopen(Request(url, data=data, headers=headers), timeout=timeout, context=TLS_CONTEXT)
+    except HTTPError as exc:
+        if exc.code == 429:
+            raise LauncherError("Слишком много запросов. Повтори попытку через минуту.") from exc
+        raise LauncherError(f"Источник данных «{error_source}» вернул ошибку HTTP {exc.code}.") from exc
+    except URLError as exc:
+        if isinstance(exc.reason, ssl.SSLCertVerificationError):
+            raise LauncherError(f"Не удалось проверить сертификат источника «{error_source}».") from exc
+        raise LauncherError(f"Нет связи с источником «{error_source}». Проверь интернет.") from exc
+    except TimeoutError as exc:
+        raise LauncherError(f"Нет связи с источником «{error_source}». Проверь интернет.") from exc
+
+
+def fetch_json(url: str, **params):
+    if params:
+        url += "?" + urlencode(params)
+    with get_url(url) as response:
+        result = json.load(response)
+    checkpoint()
+    return result
+
+
+@dataclass(frozen=True)
+class Profile:
+    version: str
+    loader: str
+    directory: Path
+    skin_runtime: bool = False
+    id: str = ""
+    name: str = ""
+    loader_version: str | None = None
+    memory: int | None = None
+    recent_world: str | None = None
+
+    def skin_runtimes(self):
+        return tuple(replace(self, loader=loader, loader_version=None, skin_runtime=True)
+                     for loader in ("fabric", "forge"))
+
+    @property
+    def edition(self) -> str:
+        return f"{self.version} · {next(label for label, key in LOADERS.items() if key == self.loader)}"
+
+    @property
+    def mods_dir(self) -> Path:
+        if self.skin_runtime and self.loader == "fabric":
+            return self.directory / ".launcher-skin-mods"
+        return self.directory / "mods"
+
+    @property
+    def receipt(self) -> Path:
+        if self.skin_runtime:
+            return self.directory / f".launcher-skin-{self.loader}.json"
+        return self.directory / ".launcher-profile.json"
+
+    @property
+    def mods_receipt(self) -> Path:
+        if self.skin_runtime:
+            return self.directory / f".launcher-skin-mods-{self.loader}.json"
+        return self.directory / ".launcher-mods.json"
+
+
+class Game:
+    def __init__(self, data_dir: Path):
+        limit_installer_io()
+        self.data_dir = data_dir
+        self.shared = data_dir / "game"
+        self.catalog_file = data_dir / "versions.json"
+        self.loader_catalog_file = data_dir / "loader-versions.json"
+        self.neoforge_file = data_dir / "neoforge-versions.json"
+
+    def cached_catalog(self) -> list[dict]:
+        try:
+            return read_json(self.catalog_file, [])
+        except (OSError, ValueError):
+            return []
+
+    def refresh_catalog(self) -> list[dict]:
+        catalog = fetch_json(VERSION_MANIFEST)["versions"]
+        write_json(self.catalog_file, catalog)
+        return catalog
+
+    def loader_catalog(self) -> dict:
+        try:
+            return read_json(self.loader_catalog_file, {})
+        except (OSError, ValueError):
+            return {}
+
+    def refresh_loaders(self) -> tuple[dict, list[str]]:
+        catalog = self.loader_catalog()
+        failed = []
+        for label, key in LOADERS.items():
+            checkpoint()
+            if key == "vanilla":
+                continue
+            try:
+                catalog[key] = (list(self.neoforge_versions(refresh=True)) if key == "neoforge" else
+                                minecraft.mod_loader.get_mod_loader(key).get_minecraft_versions(False))
+            except Exception:
+                checkpoint()
+                failed.append(label)
+        checkpoint()
+        write_json(self.loader_catalog_file, catalog)
+        return catalog, failed
+
+    def neoforge_versions(self, *, refresh=False):
+        versions = read_json(self.neoforge_file, {})
+        if versions and not refresh:
+            return versions
+        versions = {}
+        for value in fetch_json(NEOFORGE_VERSIONS)["versions"]:
+            checkpoint()
+            number, _, suffix = value.partition("-")
+            parts = number.split(".")
+            if not all(part.isdecimal() for part in parts) or suffix not in {"", "beta"}:
+                continue
+            if len(parts) == 4 and int(parts[0]) >= 26:
+                game = ".".join(parts[:3]).removesuffix(".0")
+            elif len(parts) == 3 and 20 <= int(parts[0]) < 26:
+                game = f"1.{parts[0]}.{parts[1]}".removesuffix(".0")
+            else:
+                continue
+            versions.setdefault(game, []).append(value)
+        write_json(self.neoforge_file, versions)
+        return versions
+
+    def select_loader_version(self, version: str, loader: str) -> str | None:
+        if loader == "vanilla":
+            return None
+        if loader == "neoforge":
+            versions = self.neoforge_versions().get(version, [])
+            if not versions:
+                raise LauncherError(f"NeoForge не поддерживает Minecraft {version}.")
+            return max(versions, key=lambda value: (
+                "-" not in value, tuple(map(int, value.split("-")[0].split("."))),
+            ))
+        implementation = minecraft.mod_loader.get_mod_loader(loader)
+        if loader == "forge":
+            versions = implementation.get_loader_versions(version, False)
+            stable = [item for item in versions if re.fullmatch(r"\d+(?:\.\d+)+", item)]
+            if stable:
+                return max(stable, key=lambda value: tuple(map(int, value.split("."))))
+        try:
+            return implementation.get_latest_loader_version(version)
+        except minecraft.exceptions.UnsupportedVersion as exc:
+            raise LauncherError(f"{implementation.get_name()} не поддерживает Minecraft {version}.") from exc
+
+    def installed_version(self, profile: Profile) -> str | None:
+        try:
+            receipt = read_json(profile.receipt, {})
+            if not isinstance(receipt, dict):
+                return None
+            target = receipt.get("launch_version")
+            base = self.version_json(profile.version)
+            if isinstance(target, str) and target and base.is_file() and base.with_suffix(".jar").is_file() and self.version_json(target).is_file():
+                return target
+        except (OSError, ValueError, LauncherError):
+            return None
+        return None
+
+    def version_json(self, version: str) -> Path:
+        safe_filename(version)
+        return self.shared / "versions" / version / f"{version}.json"
+
+    @staticmethod
+    def supports_loader(profile: Profile) -> bool:
+        return minecraft.mod_loader.get_mod_loader(profile.loader).is_minecraft_version_supported(profile.version)
+
+    def install(self, profile: Profile, callbacks: dict, *, java_path="", repair=False) -> str:
+        checkpoint()
+        base_version = profile.version
+        if repair:
+            self.remove_damaged_downloads(profile)
+        minecraft.install.install_minecraft_version(base_version, self.shared, callback=callbacks)
+        checkpoint()
+        launch_version = base_version
+        loader_version = None
+        if profile.loader != "vanilla":
+            loader = minecraft.mod_loader.get_mod_loader(profile.loader)
+            try:
+                receipt = read_json(profile.receipt, {})
+            except ValueError:
+                receipt = {}
+            if not isinstance(receipt, dict):
+                receipt = {}
+            loader_version = profile.loader_version or receipt.get("loader_version") or self.select_loader_version(base_version, profile.loader)
+            runtime = read_json(self.version_json(base_version), {}).get("javaVersion", {}).get("component")
+            java = minecraft.runtime.get_executable_path(runtime, self.shared) if runtime else None
+            java = java or java_path or shutil.which("java")
+            if not java:
+                raise LauncherError("Для установки загрузчика выбери Java в общих настройках. Для старых версий обычно подходит Java 8.")
+            callbacks["setStatus"](f"Установка {loader.get_name()} {loader_version}")
+            for attempt in range(2):
+                try:
+                    launch_version = loader.install(
+                        base_version, self.shared, loader_version=loader_version, callback=callbacks, java=java,
+                    )
+                    break
+                except minecraft.exceptions.InvalidChecksum:
+                    if attempt:
+                        raise
+                    callbacks["setStatus"]("Контрольная сумма не совпала. Повторная загрузка файлов…")
+            minecraft.install.install_minecraft_version(launch_version, self.shared, callback=callbacks)
+            profile.mods_dir.mkdir(parents=True, exist_ok=True)
+        checkpoint()
+        write_json(profile.receipt, {"launch_version": launch_version, "loader_version": loader_version})
+        return launch_version
+
+    def remove_damaged_downloads(self, profile: Profile) -> None:
+        receipt = read_json(profile.receipt, {})
+        target = receipt.get("launch_version") or profile.version
+        official = next((item for item in self.cached_catalog() if item.get("id") == profile.version), {})
+        base = self.version_json(profile.version)
+        if official.get("sha1"):
+            self.remove_bad_checksum(base, official)
+        checked = set()
+        for version in dict.fromkeys((profile.version, target)):
+            path = self.version_json(version)
+            try:
+                metadata = read_json(path, {})
+            except ValueError:
+                path.unlink()
+                continue
+            client = metadata.get("downloads", {}).get("client", {})
+            candidates = [(path.with_suffix(".jar"), client)]
+            for library in metadata.get("libraries", []):
+                downloads = library.get("downloads", {})
+                for entry in [downloads.get("artifact", {}), *downloads.get("classifiers", {}).values()]:
+                    if entry.get("path"):
+                        candidates.append((self.shared / "libraries" / entry["path"], entry))
+            index = metadata.get("assets")
+            if index:
+                index_path = self.shared / "assets" / "indexes" / f"{safe_filename(index)}.json"
+                self.remove_bad_checksum(index_path, metadata.get("assetIndex", {}))
+                try:
+                    objects = read_json(index_path, {}).get("objects", {})
+                except ValueError:
+                    index_path.unlink()
+                    objects = {}
+                for value in {item["hash"] for item in objects.values()}:
+                    if re.fullmatch(r"[a-f0-9]{40}", value):
+                        candidates.append((self.shared / "assets" / "objects" / value[:2] / value, {"sha1": value}))
+            for path, entry in candidates:
+                key = (path, entry.get("sha1"))
+                if key not in checked:
+                    checked.add(key)
+                    self.remove_bad_checksum(path, entry)
+
+    def remove_bad_checksum(self, path: Path, entry: dict) -> None:
+        checkpoint()
+        if entry.get("sha1") and path.is_file() and path.resolve().is_relative_to(self.shared.resolve()):
+            with path.open("rb") as stream:
+                digest = hashlib.sha1()
+                for chunk in checked_chunks(stream):
+                    digest.update(chunk)
+            if digest.hexdigest() != entry["sha1"]:
+                path.unlink()
+
+    @staticmethod
+    def validate_launch_settings(nickname: str, ram_mb: int) -> None:
+        if not re.fullmatch(r"[A-Za-z0-9_]{3,16}", nickname):
+            raise LauncherError("Ник должен содержать 3–16 латинских букв, цифр или знаков подчёркивания.")
+        if not 1024 <= ram_mb <= 32768:
+            raise LauncherError("Укажи от 1024 до 32768 МБ памяти.")
+
+    def launch(self, profile: Profile, nickname: str, ram_mb: int, callbacks: dict, *,
+               world: str | None = None, java_path=""):
+        self.validate_launch_settings(nickname, ram_mb)
+        version = self.installed_version(profile) or self.install(profile, callbacks, java_path=java_path)
+        player_hash = hashlib.md5(f"OfflinePlayer:{nickname}".encode(), usedforsecurity=False).digest()
+        options = {
+            "username": nickname,
+            "uuid": uuid.UUID(bytes=player_hash, version=3).hex,
+            "token": "0",
+            "gameDirectory": str(profile.directory),
+            "launcherName": "MinecraftSoloLauncher",
+            "launcherVersion": "1.3.1",
+            "jvmArguments": [f"-Xmx{ram_mb}M"],
+            "enableLoggingConfig": True,
+        }
+        if profile.skin_runtime and profile.loader == "fabric":
+            options["jvmArguments"].append(f"-Dfabric.modsFolder={profile.mods_dir.resolve()}")
+        quick_play = bool(world and self.quick_play_supported(profile))
+        if quick_play:
+            (profile.directory / "quickPlay" / "launcher-world.json").unlink(missing_ok=True)
+            options.update(quickPlayPath="quickPlay/launcher-world.json", quickPlaySingleplayer=world)
+        command = minecraft.command.get_minecraft_command(version, self.shared, options)
+        if command[0] == "java":
+            if java_path:
+                command[0] = java_path
+            elif not shutil.which("java"):
+                raise LauncherError("Для этой версии выбери Java в настройках. Для старых версий обычно подходит Java 8.")
+        log_path = profile.directory / "stdout.log"
+        finish_operation()
+        with log_path.open("wb") as log:
+            process = subprocess.Popen(
+                command, cwd=profile.directory, stdout=log, stderr=subprocess.STDOUT,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        return process, log_path, quick_play
+
+    def quick_play_supported(self, profile: Profile) -> bool:
+        arguments = read_json(self.version_json(profile.version), {}).get("arguments", {}).get("game", [])
+        return any(rule.get("features", {}).get("is_quick_play_singleplayer")
+                   for item in arguments if isinstance(item, dict) for rule in item.get("rules", []))
+
+    def world_version(self, profile: Profile) -> int | None:
+        try:
+            with zipfile.ZipFile(self.version_json(profile.version).with_suffix(".jar")) as client:
+                data = json.loads(client.read("version.json"))
+            return int(data["world_version"])
+        except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+            return None
+
+
+class Modrinth:
+    def search(self, profile: Profile, query: str, offset: int, limit: int = 20, *, sort: str | None = None) -> dict:
+        self.require_loader(profile)
+        if sort is not None and sort not in MODRINTH_SORTS:
+            raise LauncherError("Неизвестный порядок сортировки.")
+        facets = [
+            ["project_type:mod"], [f"categories:{profile.loader}"], [f"versions:{profile.version}"],
+        ]
+        facets.extend([[f"environment!={item}"] for item in sorted(SERVER_ENVIRONMENTS)])
+        return fetch_json(
+            f"{MODRINTH_API}/search", query=query, facets=json.dumps(facets), limit=limit,
+            offset=offset, index=sort or ("relevance" if query else "downloads"),
+        )
+
+    @staticmethod
+    def require_loader(profile: Profile) -> None:
+        if profile.loader == "vanilla":
+            raise LauncherError("Для модов выбери Fabric, Forge или NeoForge.")
+
+    def compatible_version(self, profile: Profile, project_id: str, *, accept=None) -> dict:
+        versions = fetch_json(
+            f"{MODRINTH_API}/project/{quote(project_id, safe='')}/version",
+            loaders=json.dumps([profile.loader]), game_versions=json.dumps([profile.version]),
+            include_changelog="false",
+        )
+        compatible = [
+            item for item in versions
+            if self.is_compatible(profile, item) and item.get("files")
+            and (accept is None or accept(item))
+        ]
+        if not compatible:
+            raise LauncherError(f"У проекта {project_id} нет клиентской сборки для {profile.version} / {profile.loader}.")
+        return max(compatible, key=lambda item: (item.get("version_type") == "release", item["date_published"]))
+
+    @staticmethod
+    def is_compatible(profile: Profile, version: dict) -> bool:
+        environment = version.get("environment")
+        allowed = environment not in SERVER_ENVIRONMENTS
+        return (profile.version in version["game_versions"] and profile.loader in version["loaders"]
+                and allowed)
+
+    def installed(self, profile: Profile) -> dict:
+        return {
+            project_id: mod for project_id, mod in read_json(profile.mods_receipt, {}).items()
+            if self.file_path(profile, mod["filename"]).is_file()
+        }
+
+    @staticmethod
+    def file_path(profile: Profile, filename: str) -> Path:
+        path = profile.mods_dir / safe_filename(filename)
+        disabled = path.with_name(path.name + ".disabled")
+        return disabled if not path.is_file() and disabled.is_file() else path
+
+    def list_files(self, profile: Profile, *, installed=None) -> list[tuple[str, str, str]]:
+        if installed is None:
+            installed = self.installed(profile)
+        tracked = {item["filename"].casefold(): item for item in installed.values()}
+        files = []
+        for path in sorted(profile.mods_dir.glob("*"), key=lambda path: path.name.casefold()):
+            name = path.name.removesuffix(".disabled")
+            if name.casefold().endswith(".jar") and path.is_file():
+                item = tracked.get(name.casefold(), {})
+                files.append((path.name, item.get("title", name), item.get("version", "Версия не определена")))
+        return files
+
+    def plan_install(self, profile: Profile, hit: dict):
+        self.require_loader(profile)
+        installed = self.installed(profile)
+        main_id = hit["project_id"]
+        if main_id in installed:
+            return {}, {}
+        files = {}
+        resolved = {}
+        titles = {main_id: hit["title"]}
+
+        def resolve(project_id: str | None, version_id: str | None = None) -> str:
+            checkpoint()
+            existing = (installed.get(project_id) or resolved.get(project_id)) if project_id else None
+            if existing and (not version_id or existing["version_id"] == version_id):
+                return project_id
+            if version_id:
+                version = fetch_json(f"{MODRINTH_API}/version/{quote(version_id, safe='')}")
+            else:
+                version = self.compatible_version(profile, project_id)
+            if not self.is_compatible(profile, version):
+                raise LauncherError(f"Зависимость {version['name']} несовместима с этим профилем.")
+            project_id = version["project_id"]
+            existing = installed.get(project_id) or resolved.get(project_id)
+            if existing:
+                if version_id and existing["version_id"] != version_id:
+                    raise LauncherError(f"Требуется другая версия зависимости: {existing['title']}.")
+                return project_id
+            jars = [file for file in version["files"] if file["filename"].lower().endswith(".jar")]
+            if not jars:
+                raise LauncherError(f"У версии {version['name']} нет JAR-файла.")
+            file = next((file for file in jars if file["primary"]), jars[0])
+            files[project_id] = file
+            mod = {
+                "title": titles.get(project_id) or version["name"],
+                "filename": safe_filename(file["filename"]),
+                "version": version["version_number"], "version_id": version["id"], "requires": [],
+                "required_versions": {},
+                "icon_url": hit.get("icon_url") if project_id == main_id else None,
+            }
+            resolved[project_id] = mod
+            for dependency in version.get("dependencies", []):
+                if dependency["dependency_type"] == "required":
+                    dep_project, dep_version = dependency.get("project_id"), dependency.get("version_id")
+                    if not dep_project and not dep_version:
+                        raise LauncherError(f"У мода есть внешняя зависимость: {dependency.get('file_name') or 'подробности в описании мода'}.")
+                    project = resolve(dep_project, dep_version)
+                    mod["requires"].append(project)
+                    if dep_version:
+                        mod["required_versions"][project] = dep_version
+            return project_id
+
+        resolve(main_id, hit.get("version_id"))
+        return resolved, files
+
+    def install(self, profile: Profile, hit: dict, status, *, plan=None) -> int:
+        resolved, files = plan if plan is not None else self.plan_install(profile, hit)
+        if not resolved:
+            return 0
+        installed = self.installed(profile)
+        enabled, needed = self.plan_enable(profile, [key for mod in resolved.values() for key in mod["requires"]],
+                                           resolved=resolved, files=files)
+        return self.commit_mods(profile, installed, *needed, changes=enabled, status=status)
+
+    def commit_mods(self, profile, installed, resolved, files, *, changes, status, finalize=False):
+        if not resolved and not changes:
+            return 0
+        profile.mods_dir.mkdir(parents=True, exist_ok=True)
+        names = {path.name.removesuffix(".disabled").casefold() for path in profile.mods_dir.iterdir()}
+        for mod in resolved.values():
+            name = mod["filename"].casefold()
+            if name in names:
+                raise LauncherError(f"В папке mods уже есть файл {mod['filename']}.")
+            names.add(name)
+
+        with tempfile.TemporaryDirectory(prefix="mod-download-", dir=profile.directory) as staging:
+            stage = Path(staging)
+            for project_id, mod in resolved.items():
+                status(f"Загрузка {mod['title']}…")
+                self.download(files[project_id], stage / mod["filename"])
+            moved = []
+            switched = []
+            try:
+                for mod in resolved.values():
+                    checkpoint()
+                    filename = mod["filename"]
+                    destination = profile.mods_dir / filename
+                    if destination.exists():
+                        raise LauncherError(f"В папке mods уже есть файл {filename}.")
+                    (stage / filename).rename(destination)
+                    moved.append(destination)
+                for source, target in changes:
+                    checkpoint()
+                    if target.exists():
+                        raise LauncherError(f"В папке mods уже есть файл {target.name}.")
+                    source.rename(target)
+                    switched.append((source, target))
+                if finalize:
+                    finish_operation()
+                else:
+                    checkpoint()
+                if resolved:
+                    write_json(profile.mods_receipt, read_json(profile.mods_receipt, {}) | installed | resolved)
+            except Exception:
+                for source, target in reversed(switched):
+                    target.rename(source)
+                for destination in moved:
+                    destination.unlink(missing_ok=True)
+                raise
+        return len(resolved)
+
+    def plan_enable(self, profile, projects, *, resolved=None, files=None):
+        installed = self.installed(profile)
+        resolved = dict(resolved or {})
+        files = dict(files or {})
+        seen = set()
+        changes = []
+
+        def follow(project, version_id=None):
+            checkpoint()
+            entry = installed.get(project) or resolved.get(project)
+            if entry is None:
+                new, downloads = self.plan_install(
+                    profile, {"title": project, "project_id": project, "version_id": version_id},
+                )
+                for key, item in new.items():
+                    if key in resolved and resolved[key]["version_id"] != item["version_id"]:
+                        raise LauncherError(f"Зависимости требуют разные версии {item['title']}.")
+                resolved.update(new)
+                files.update(downloads)
+                entry = resolved[project]
+            if version_id and entry["version_id"] != version_id:
+                raise LauncherError(f"Требуется другая версия зависимости: {entry['title']}.")
+            if project in seen:
+                return
+            seen.add(project)
+            if project in installed:
+                path = self.file_path(profile, entry["filename"])
+                if path.name.endswith(".disabled"):
+                    changes.append((path, path.with_suffix("")))
+            for requirement in entry.get("requires", []):
+                follow(requirement, entry.get("required_versions", {}).get(requirement))
+
+        for project in projects:
+            follow(project)
+        return changes, (resolved, files)
+
+    def plan_toggle(self, profile, filename):
+        path = profile.mods_dir / safe_filename(filename)
+        if not path.is_file() or not filename.removesuffix(".disabled").casefold().endswith(".jar"):
+            raise LauncherError("Файл мода не найден.")
+        installed = self.installed(profile)
+        tracked = next((key for key, mod in installed.items()
+                        if mod["filename"].casefold() == filename.removesuffix(".disabled").casefold()), None)
+        if filename.endswith(".disabled"):
+            if tracked is not None:
+                return self.plan_enable(profile, [tracked])
+            return [(path, path.with_suffix(""))], ({}, {})
+        names = [(path, path.with_name(path.name + ".disabled"))]
+        if tracked is not None:
+            dependents = defaultdict(list)
+            for project, mod in installed.items():
+                checkpoint()
+                active_path = profile.mods_dir / mod["filename"]
+                if active_path.is_file():
+                    for requirement in mod.get("requires", []):
+                        dependents[requirement].append((project, active_path))
+            disabled = {tracked}
+            queue = deque([tracked])
+            while queue:
+                checkpoint()
+                for project, depend in dependents.get(queue.popleft(), ()):
+                    if project in disabled:
+                        continue
+                    disabled.add(project)
+                    queue.append(project)
+                    names.append((depend, depend.with_name(depend.name + ".disabled")))
+        return names, ({}, {})
+
+    def toggle(self, profile, changes, plan, status):
+        return self.commit_mods(profile, self.installed(profile), *plan, changes=changes, status=status, finalize=True)
+
+    @staticmethod
+    def download(file: dict, destination: Path) -> None:
+        url = file["url"]
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or parsed.hostname != "cdn.modrinth.com":
+            raise LauncherError("Каталог вернул неожиданный адрес файла.")
+        expected = file["hashes"]["sha512"].lower()
+        checksum = hashlib.sha512()
+        size = 0
+        with get_url(url) as source, destination.open("wb") as target:
+            for chunk in checked_chunks(source, 256 * 1024):
+                size += len(chunk)
+                if size > file["size"]:
+                    raise LauncherError("Полученный файл больше указанного в каталоге.")
+                target.write(chunk)
+                checksum.update(chunk)
+        if size != file["size"] or checksum.hexdigest() != expected:
+            raise LauncherError("Контрольная сумма файла мода не совпала. Повтори загрузку.")
+
+    def remove(self, profile: Profile, filename: str) -> None:
+        path = profile.mods_dir / safe_filename(filename)
+        if not filename.removesuffix(".disabled").lower().endswith(".jar") or not path.is_file():
+            raise LauncherError("Файл мода не найден.")
+        installed = self.installed(profile)
+        entry = next((key for key, mod in installed.items()
+                      if mod["filename"].casefold() == filename.removesuffix(".disabled").casefold()), None)
+        if entry is None:
+            path.unlink()
+            return
+        dependents = [mod["title"] for mod in installed.values() if entry in mod["requires"]]
+        if dependents:
+            raise LauncherError("Этот файл нужен модам: " + ", ".join(dependents))
+        with tempfile.TemporaryDirectory(prefix="mod-remove-", dir=profile.directory) as staging:
+            staged = Path(staging) / filename
+            path.rename(staged)
+            del installed[entry]
+            try:
+                write_json(profile.mods_receipt, installed)
+            except Exception:
+                staged.rename(path)
+                raise

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://cdn.modrinth.com; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Minecraft Launcher</title>
+  <link rel="icon" type="image/svg+xml" href="brand.svg">
+  <link rel="stylesheet" href="launcher.css">
+  <script type="module" src="launcher.js"></script>
+</head>
+<body>
+  <header id="chrome" class="chrome">
+    <button class="brand" id="brand" title="На главную"></button>
+    <div id="history" class="history"></div>
+    <div id="crumbs" class="crumbs"></div>
+    <div class="chrome-drag pywebview-drag-region" id="drag-area"></div>
+    <div id="activity" class="activity" role="status"></div>
+    <button type="button" class="btn cancel-job" data-do="cancelJob" data-cancel-job hidden>Отменить</button>
+    <div id="window-controls" class="window-controls" aria-label="Управление окном"></div>
+  </header>
+  <div class="frame">
+    <nav id="rail" class="rail" aria-label="Разделы"></nav>
+    <div class="workspace" id="workspace">
+      <main id="main" class="main" tabindex="-1" aria-label="Рабочая область"></main>
+      <aside id="side" class="side" aria-label="Профиль и быстрые действия"></aside>
+    </div>
+  </div>
+  <dialog id="dialog" aria-labelledby="modal-title"></dialog>
+  <div id="context-menu" popover="manual" role="menu" aria-label="Действия со сборкой"></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

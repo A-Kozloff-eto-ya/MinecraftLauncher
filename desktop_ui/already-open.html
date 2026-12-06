@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'">
+  <title>Minecraft Launcher</title>
+  <link rel="icon" type="image/svg+xml" href="brand.svg">
+  <link rel="stylesheet" href="launcher.css">
+  <script type="module" src="already-open.js"></script>
+</head>
+<body>
+  <main class="surface startup-card">
+    <img class="brand-mark" src="brand.svg" alt="" aria-hidden="true">
+    <h2>Лаунчер уже открыт</h2>
+    <p class="muted">Вернись к запущенному окну, чтобы продолжить.</p>
+    <button id="startup-close" class="btn primary" type="button" disabled>Закрыть</button>
+  </main>
+</body>
+</html>
