@@ -27,6 +27,27 @@
     </div>
   </div>
   <dialog id="dialog" aria-labelledby="modal-title"></dialog>
+  <dialog id="update-dialog" aria-labelledby="update-title">
+    <div class="update-layout">
+      <header class="modal-head update-head">
+        <span class="dialog-symbol" id="update-symbol" aria-hidden="true"></span>
+        <div><span class="dialog-eyebrow">Minecraft Launcher</span><h2 id="update-title">Обновление лаунчера</h2></div>
+      </header>
+      <div class="update-body">
+        <div class="update-versions">
+          <div><span>Текущая версия</span><strong id="update-current"></strong></div>
+          <div id="update-target" hidden><span>Новая версия</span><strong id="update-version"></strong></div>
+        </div>
+        <div class="update-progress" id="update-progress" hidden>
+          <progress id="update-bar" max="100" aria-label="Скачивание установщика"></progress>
+          <span id="update-bytes"></span>
+        </div>
+        <p id="update-message" role="status" class="modal-lead"></p>
+        <div id="update-release"></div>
+      </div>
+      <footer id="update-actions" class="update-footer"></footer>
+    </div>
+  </dialog>
   <div id="context-menu" popover="manual" role="menu" aria-label="Действия со сборкой"></div>
   <div id="toast" class="toast" role="status" hidden></div>
 </body>

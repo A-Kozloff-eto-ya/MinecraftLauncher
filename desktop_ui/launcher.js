@@ -2,6 +2,7 @@ import {closeSelect,mountSelects} from './overlays.js';
 import {AvatarView} from './avatar_view.js';
 
 const $=(s,r=document)=>r.querySelector(s), main=$('#main'), rail=$('#rail'), side=$('#side'), dialog=$('#dialog'), menu=$('#context-menu');
+const updateDialog=$('#update-dialog');
 const esc=(x='')=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const icons={
  cube:'M12 2.8 21 7.5v9L12 21.3 3 16.5v-9L12 2.8Z M3 7.5l9 4.8 9-4.8m-9 4.8v9',
@@ -58,6 +59,7 @@ const routes={home:['Играть','play'],discover:['Каталог','compass']
 const s={route:'home',detail:null,tab:'overview',profiles:[],recent:[],selected:null,nickname:'Player',activity:{},reduceMotion:false,
  query:'',sort:'name',view:'grid',target:'', catalog:{query:'',sort:'downloads',serial:0,hits:[],seen:new Set(),installed:new Set(),total:0,offset:0},
  mods:null,modQuery:'',modNames:new Set(),appearance:null,look:null,avatar:{},walking:true};
+let updateRun=null;
 let history=[['home',null]], index=0, toastTimer, cancelModal, lastActivity, searchTimer, booted=false;
 const by=id=>s.profiles.find(p=>p.id===id), selected=()=>by(s.selected), current=()=>by(s.detail);
 const locked=()=>Boolean(s.activity.running||s.activity.busy);
@@ -315,10 +317,131 @@ function settings(){
    ${field('Память по умолчанию, МБ',input('memory',s.memory,'type="number"')+recommended)}
    ${field('Java',`<div class="row">${input('java',s.java,'placeholder="Автоматический выбор"')}${btn('Выбрать','folder','pickJava')}</div>`,true)}</div>`
    +checkbox('reduced-motion','Уменьшить анимации интерфейса',s.reduceMotion)+foot(btn('Сохранить настройки','check','saveSettings',undefined,'primary')))}
+   ${updateSettings()}
    ${section('Версии и файлы','<p>Обнови список доступных версий игры и мод-загрузчиков.</p>'+foot(btn('Обновить список','refresh','versions'),btn('Папка лаунчера','folder','folder')))}
    </div></section>`;
 }
 const checkbox=(id,label,state=false)=>`<label class="checkbox"><input id="${id}" type="checkbox" ${state?'checked':''}><span>${esc(label)}</span></label>`;
+function updateStatus(u){
+ if(!u.supported)return 'Автообновление доступно в версии, установленной через MinecraftLauncher-Setup.exe.';
+ if(u.error)return u.error;
+ return ({current:'Установлена последняя стабильная версия.',available:`Доступна версия ${u.version}.`,
+  ready:`Версия ${u.version} скачана и проверена.`})[u.phase]||'Источник обновлений — стабильные релизы на GitHub.';
+}
+function updateSettings(){
+ const u=s.launcherUpdate;if(!u)return '';
+ return section('Обновления лаунчера',`<p>Установлена версия <strong>${esc(u.current)}</strong></p><p id="update-settings-status" class="update-settings-status">${esc(updateStatus(u))}</p>`
+  +(u.supported?checkbox('auto-update','Проверять и устанавливать обновления при запуске',s.autoUpdate):'')
+  +foot(u.supported?btn('Проверить обновления','refresh','checkUpdate'):'',btn('Релизы на GitHub','file','updateRelease','latest'),
+        u.hasLog?btn('Журнал установки','list','updateLog'):''));
+}
+function bindUpdate(u){
+ s.launcherUpdate=u;
+ const status=$('#update-settings-status');if(status)status.textContent=updateStatus(u);
+}
+const sizeText=new Intl.NumberFormat('ru',{maximumFractionDigits:1});
+function paintUpdate(run){
+ const u=s.launcherUpdate, active=run.phase, installing=active==='installing', ready=active==='ready';
+ $('#update-current').textContent=u.current;
+ $('#update-target').hidden=!u.version;$('#update-version').textContent=u.version||'';
+ const message=({checking:'Проверяю стабильные релизы на GitHub…',
+  downloading:'Скачиваю установщик с GitHub. После загрузки проверю его SHA-256 и версию.',
+  current:'Установлена последняя стабильная версия.',
+  ready:'Файл скачан и проверен. Лаунчер закроется на время установки и откроется снова. Сборки и настройки сохранятся.'
+   +(run.awaitConfirmation?' Установка начнётся только после нажатия кнопки.':''),
+  installing:'Запускаю установщик. Лаунчер откроется снова после обновления.',
+  error:run.error||u.error||'Не удалось проверить обновление.',retry:u.error})[active];
+ if($('#update-message').textContent!==message)$('#update-message').textContent=message;
+ const progress=$('#update-progress');progress.hidden=!['downloading','ready'].includes(active)||!u.total;
+ if(!progress.hidden){
+  const percent=Math.round(100*Math.min(u.received,u.total)/u.total);
+  $('#update-bar').value=percent;
+  const mb=bytes=>sizeText.format(bytes/1048576);
+  $('#update-bytes').textContent=`${mb(u.received)} из ${mb(u.total)} МБ · ${percent} %`;
+ }
+ if(run.controls===active)return;
+ run.controls=active;
+ $('#update-release').innerHTML=btn(u.version?'Что изменилось на GitHub':'Релизы на GitHub','file','updateRelease',undefined,'ghost',installing);
+ $('#update-actions').innerHTML=
+  btn(ready||['checking','downloading','retry'].includes(active)?(run.startup?'Запустить без обновления':'Закрыть без установки'):'Закрыть',null,'skipUpdate',undefined,ready?'':'primary',installing)
+  +(ready?btn('Установить и перезапустить','download','installUpdate',undefined,'primary'):'');
+ if(ready&&run.startup&&!run.awaitConfirmation){
+  const counter=document.createElement('span');counter.id='update-countdown';counter.className='muted';
+  $('#update-actions').prepend(counter);
+ }
+ if(!installing)$('[data-do=skipUpdate]',updateDialog).focus({preventScroll:true});
+}
+function closeUpdate(run){
+ if(updateRun!==run)return;
+ updateRun=null;clearTimeout(run.poll);clearTimeout(run.deadline);clearInterval(run.countdown);
+ updateDialog.close();
+}
+function skipUpdate(){
+ const run=updateRun;if(!run||run.phase==='installing')return;
+ closeUpdate(run);
+ if(['checking','downloading'].includes(run.phase))rpc('update_cancel').catch(()=>{});
+}
+function updateCountdown(run){
+ const until=performance.now()+5000;
+ const tick=()=>{
+  if(updateRun!==run)return;
+  const seconds=Math.max(0,Math.ceil((until-performance.now())/1000));
+  if(!seconds){installUpdate();return;}
+  $('#update-countdown').textContent=`Автоустановка через ${seconds} с`;
+ };
+ tick();run.countdown=setInterval(tick,200);
+}
+async function installUpdate(){
+ const run=updateRun;if(run?.phase!=='ready')return;
+ clearInterval(run.countdown);run.phase='installing';paintUpdate(run);
+ try{await rpc('update_install');}catch(error){run.phase='error';run.error=error.message;paintUpdate(run);}
+}
+async function updateFlow(startup=false){
+ if(updateRun||dialog.open||!s.launcherUpdate?.supported)return;
+ const run={startup,phase:'checking'};updateRun=run;
+ $('#update-symbol').innerHTML=ico('download');updateDialog.showModal();paintUpdate(run);
+ if(startup)run.deadline=setTimeout(()=>{
+  if(updateRun!==run||run.phase!=='checking')return;
+  bindUpdate({...s.launcherUpdate,phase:'error',error:'GitHub не ответил вовремя. Повтори проверку в настройках.'});
+  skipUpdate();notify(s.launcherUpdate.error,true);
+ },8500);
+ const poll=async()=>{
+  if(updateRun!==run||run.phase!=='downloading')return;
+  try{
+   const u=await rpc('update_status');
+   if(updateRun===run&&run.phase==='downloading'&&u.phase==='downloading'){bindUpdate(u);paintUpdate(run);}
+  }catch{}
+  if(updateRun===run&&run.phase==='downloading')run.poll=setTimeout(poll,400);
+ };
+ try{
+  let u=await rpc('update_check');if(updateRun!==run)return;
+  clearTimeout(run.deadline);bindUpdate(u);
+  if(u.phase==='available'||u.phase==='retry'&&!startup){
+   run.phase='downloading';paintUpdate(run);run.poll=setTimeout(poll,200);
+   u=await rpc('update_download');if(updateRun!==run)return;
+   clearTimeout(run.poll);bindUpdate(u);
+  }
+  run.phase=u.phase;
+ }catch(error){
+  if(updateRun!==run)return;
+  clearTimeout(run.deadline);clearTimeout(run.poll);
+  run.phase='error';run.error=error.message;bindUpdate({...s.launcherUpdate,phase:'error',error:run.error});
+ }
+ if(startup&&run.phase!=='ready'){
+  closeUpdate(run);
+  if(s.launcherUpdate.error)notify(s.launcherUpdate.error,run.phase==='error');
+  return;
+ }
+ paintUpdate(run);if(startup&&run.phase==='ready'&&!run.awaitConfirmation)updateCountdown(run);
+}
+updateDialog.addEventListener('cancel',e=>{e.preventDefault();skipUpdate();});
+function showUpdateRelease(key){
+ const run=updateRun;
+ if(run?.startup&&['downloading','ready'].includes(run.phase)){
+  run.awaitConfirmation=true;clearInterval(run.countdown);$('#update-countdown')?.remove();paintUpdate(run);
+ }
+ return rpc('update_release',{latest:key==='latest'});
+}
 const skinModels=[['default','Обычные руки'],['slim','Тонкие руки']];
 const getLook=id=>s.appearance?.looks?.find(look=>look.id===id);
 const motionQuery=matchMedia('(prefers-reduced-motion: reduce)');
@@ -763,6 +886,8 @@ const actions={
   });
  },
  saveSettings:async()=>{await rpc('settings',{nickname:val('nickname'),memory:val('memory'),java:val('java'),reduce_motion:checked('reduced-motion')});await refresh();notify('Настройки сохранены.');},
+ checkUpdate:()=>updateFlow(),skipUpdate,installUpdate,
+ updateRelease:showUpdateRelease,updateLog:()=>rpc('update_log'),
  versions:async()=>{await rpc('versions',{refresh:true});notify('Список версий обновлён.');},
  pickJava:async()=>{
   const path=val('java'),initial=path?.replace(/[\\/][^\\/]+$/,'');
@@ -840,10 +965,15 @@ document.addEventListener('change',e=>{
  if(x.id==='catalog-sort'){s.catalog.sort=x.value;handle('search');}
  if(x.id==='library-sort'){s.sort=x.value;$('#instances').innerHTML=libraryRows();}
  if(x.id==='reduced-motion')document.documentElement.classList.toggle('reduce-motion',x.checked);
+ if(x.id==='auto-update'){
+  x.disabled=true;
+  rpc('auto_update',{enabled:x.checked}).then(value=>{s.autoUpdate=value;})
+   .catch(error=>{x.checked=s.autoUpdate;reportError(error);}).finally(()=>{x.disabled=false;});
+ }
  if(x.matches('.pick-mod')){if(x.checked)s.modNames.add(x.dataset.key);else s.modNames.delete(x.dataset.key);syncModSelection();}
 });
 document.addEventListener('keydown',e=>{
- if(dialog.open||e.repeat)return;
+ if(dialog.open||updateDialog.open||e.repeat)return;
  if(e.key==='Enter'&&e.target.id==='catalog-search'){e.preventDefault();handle('search');return;}
  if(e.target.matches('input,textarea,select'))return;
  if(e.code==='KeyN'&&!e.ctrlKey&&!e.altKey&&!e.metaKey){e.preventDefault();handle('create');}
@@ -854,7 +984,7 @@ document.addEventListener('dragover',e=>e.preventDefault());
 document.addEventListener('drop',e=>e.preventDefault());
 window.launcherDrop=async files=>{
  const p=current()||selected();
- if(locked()||dialog.open)return;
+ if(locked()||dialog.open||updateDialog.open)return;
  if(s.route==='skins'){
   const png=files.find(path=>/\.png$/i.test(path));
   try{if(png)await addLook(png);else notify('Перетащи скин в формате PNG.',true);}catch(e){reportError(e);}
@@ -867,6 +997,9 @@ async function boot(){
  if(booted||!window.pywebview?.api?.invoke)return;
  booted=true;try{await refresh();}catch(e){notify(e.message,true);booted=false;return;}
  scheduleActivity();
+ const updated=s.launcherUpdate?.updated;
+ if(s.autoUpdate)await updateFlow(true);
+ if(updated&&!updateRun&&!s.launcherUpdate.error)notify(`Лаунчер обновлён до версии ${s.launcherUpdate.current}.`);
 }
 document.addEventListener('visibilitychange',()=>{
  scheduleActivity();

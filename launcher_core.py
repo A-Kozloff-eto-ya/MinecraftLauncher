@@ -21,6 +21,7 @@ import certifi
 import minecraft_launcher_lib as minecraft
 from game_io import limit_installer_io
 from operation import checked_chunks, checkpoint, finish_operation
+from launcher_version import VERSION
 
 
 VERSION_MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
@@ -351,7 +352,7 @@ class Game:
             "token": "0",
             "gameDirectory": str(profile.directory),
             "launcherName": "MinecraftSoloLauncher",
-            "launcherVersion": "1.3.1",
+            "launcherVersion": VERSION,
             "jvmArguments": [f"-Xmx{ram_mb}M"],
             "enableLoggingConfig": True,
         }

@@ -3,11 +3,15 @@
 #ifndef AppFiles
   #error AppFiles must point to the PyInstaller distribution
 #endif
+#ifndef LauncherVersion
+  #error LauncherVersion must match launcher_version.py
+#endif
 
 [Setup]
 AppId={{1BF2D7A7-C8C0-4C5F-ABD1-9E2D27DF3B6C}
 AppName={#AppName}
-AppVersion=1.3.1
+AppVersion={#LauncherVersion}
+VersionInfoVersion={#LauncherVersion}
 DefaultDirName={localappdata}\Programs\MinecraftLauncher
 DefaultGroupName={#AppName}
 UninstallDisplayIcon={app}\{#AppExe}
@@ -41,3 +45,37 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app
 
 [Run]
 Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Flags: nowait skipifnotsilent runasoriginaluser; Check: IsLauncherUpdate
+
+[Code]
+function OpenProcess(Access: Cardinal; Inherit: Boolean; ProcessId: Cardinal): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Milliseconds: Cardinal): Cardinal;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function UpdateProcessId: Integer;
+begin
+  Result := StrToIntDef(ExpandConstant('{param:LAUNCHERWAITPID|0}'), 0);
+end;
+
+function IsLauncherUpdate: Boolean;
+begin
+  Result := UpdateProcessId > 0;
+end;
+
+function InitializeSetup: Boolean;
+var
+  LauncherProcess: THandle;
+begin
+  Result := True;
+  if IsLauncherUpdate then begin
+    LauncherProcess := OpenProcess($00100000, False, UpdateProcessId);
+    if LauncherProcess <> 0 then begin
+      Result := WaitForSingleObject(LauncherProcess, 45000) = 0;
+      CloseHandle(LauncherProcess);
+      if not Result then Log('The old launcher did not exit in time. No update was installed.');
+    end;
+  end;
+end;

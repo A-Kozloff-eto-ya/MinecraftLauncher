@@ -504,11 +504,26 @@ dialog > form { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max
 .dialog-eyebrow { color: var(--muted); display: block; font-size: 12px; line-height: 1.3; margin-bottom: 3px }
 .modal-head h2 { font-size: 20px; line-height: 1.24; overflow-wrap: anywhere; text-wrap: pretty }
 .dialog-close { justify-self: end }
-.modal-body { display: grid; align-content: start; gap: var(--space-4); overflow: auto; overscroll-behavior: contain; padding: var(--space-5) var(--space-6); scrollbar-width: thin; min-width: 0; overflow-wrap: anywhere }
-.modal-body > * { min-width: 0 }
-.modal-footer { background: #212327; box-shadow: inset 0 1px var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3); padding: var(--space-3) var(--space-6) }
+:is(.modal-body,.update-body) { display: grid; align-content: start; gap: var(--space-4); overflow: auto; overscroll-behavior: contain; padding: var(--space-5) var(--space-6); scrollbar-width: thin; min-width: 0; overflow-wrap: anywhere }
+:is(.modal-body,.update-body) > * { min-width: 0 }
+:is(.modal-footer,.update-footer) { background: #212327; box-shadow: inset 0 1px var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3); padding: var(--space-3) var(--space-6) }
 .modal-footer .operation-note { flex: 1 1 170px }
 .modal-lead { font-size: 15px; color: var(--muted) }
+#update-dialog { width: min(558px, calc(100vw - 28px)) }
+.update-layout { display: grid; grid-template-rows: auto minmax(0,1fr) auto; max-height: calc(100dvh - 34px) }
+.update-versions { display: flex; flex-wrap: wrap; gap: var(--space-3) }
+.update-versions > div { flex: 1 1 150px; padding: 10px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--base) }
+.update-versions span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 3px }
+.update-versions strong { display: block; font-size: 16px; font-variant-numeric: tabular-nums }
+#update-target { background: var(--green-bg); color: var(--green-text) }
+.update-progress { display: grid; gap: 7px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums }
+.update-progress[hidden] { display: none }
+.update-progress progress { display: block; width: 100%; height: 7px; border: 0; border-radius: 8px; overflow: hidden; background: var(--base); appearance: none }
+.update-progress progress::-webkit-progress-bar { background: var(--base) }
+.update-progress progress::-webkit-progress-value { background: var(--green); transition: width var(--fast) var(--ease-out) }
+#update-dialog [data-do=updateRelease] { padding-inline: 8px }
+#update-countdown { flex: 1 0 100%; text-align: right; font-size: 13px }
+.update-settings-status { margin-top: 6px; color: var(--muted); overflow-wrap: anywhere }
 .project-copy { display: grid; gap: var(--space-3); white-space: pre-line; font-size: 14px; color: var(--muted) }
 .project-copy h3 { color: var(--fg) }
 .styled-select { display: block; min-width: 0 }

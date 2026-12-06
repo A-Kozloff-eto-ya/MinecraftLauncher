@@ -27,6 +27,7 @@ from build_archives import export_build, import_build, inspect_build
 from build_profiles import BuildStore
 from desktop_files import browse, destination, open_file, places, save_target
 from launcher_core import Game, LOADERS, MODRINTH_API, LauncherError, Modrinth, fetch_json, read_json, write_json
+from launcher_update import LauncherUpdater, RELEASES_URL, installation_running, installed_directory
 from local_mods import export_mods, import_preview, read_mod
 from operation import Operation, OperationCancelled, checkpoint, finish_operation, operation_context
 from skin_library import GAME_LOOK, SkinLibrary
@@ -128,6 +129,8 @@ def avatar_textures(skin, cape, slim):
 class Desktop:
     def __init__(self, base: Path, service_config=PROJECT / "skin-service.json"):
         self.base = base
+        self.updater = LauncherUpdater(base, installed_directory())
+        self.update_closing = False
         self.game = Game(base)
         self.store = BuildStore(base)
         self.api = Modrinth()
@@ -224,6 +227,8 @@ class Desktop:
             raise LauncherError("Дождись завершения текущей операции.")
         operation = Operation() if cancellable else None
         try:
+            if self.update_closing:
+                raise LauncherError("Лаунчер закрывается для обновления.")
             if not allow_running:
                 with self.process_lock:
                     self._reap_game()
@@ -351,6 +356,8 @@ class Desktop:
             "java": self.settings["java_path"], "selected": self.settings.get("selected_build"),
             "physicalMemory": self.physical_memory, "recommendedMemory": recommended_memory(self.physical_memory),
             "reduceMotion": bool(self.settings.get("reduce_motion")),
+            "autoUpdate": bool(self.settings.get("auto_update", True)),
+            "launcherUpdate": self.updater.snapshot(),
             "skinService": bool(self.appearance.shared_source),
             "recent": self.settings["recent_builds"], "activity": self._activity()}
 
@@ -371,7 +378,7 @@ class Desktop:
     def _can_close(self, *_):
         with self.process_lock:
             self._reap_game()
-            return self.process is None and not self.gate.locked()
+            return self.process is None and (self.update_closing or not self.gate.locked())
 
     def _cmd_versions(self, refresh=False):
         def load():
@@ -392,6 +399,55 @@ class Desktop:
                     "loaders": {key: [item["id"] for item in selectable if item["id"] in values]
                                 for key, values in supported.items()}}
         return self._job("Получаю версии Minecraft и загрузчиков…", load, cancellable=True)
+
+    def _cmd_update_check(self):
+        return self.updater.check()
+
+    def _cmd_update_download(self):
+        return self.updater.download()
+
+    def _cmd_update_status(self):
+        return self.updater.snapshot()
+
+    def _cmd_update_cancel(self):
+        return self.updater.cancel()
+
+    def _cmd_update_release(self, latest=False):
+        os.startfile(RELEASES_URL if latest else self.updater.release_url())
+
+    def _cmd_update_log(self):
+        log = self.updater.directory / "install.log"
+        if not log.is_file():
+            raise LauncherError("Установщик ещё не создал журнал обновления.")
+        os.startfile(str(log))
+
+    def _cmd_auto_update(self, enabled):
+        if self.updater.install_dir is None:
+            raise LauncherError("Автообновление доступно только после установки лаунчера.")
+        self.settings["auto_update"] = bool(enabled)
+        self._save()
+        return self.settings["auto_update"]
+
+    def _cmd_update_install(self):
+        if not self.gate.acquire(blocking=False):
+            raise LauncherError("Дождись завершения текущей операции лаунчера.")
+        try:
+            with self.process_lock:
+                self._reap_game()
+                if self.process is not None:
+                    raise LauncherError("Закрой Minecraft перед обновлением лаунчера.")
+            self.updater.schedule_install()
+            self.update_closing = True
+            try:
+                self.updater.launch_scheduled()
+            except Exception:
+                logging.exception("Could not start launcher installer")
+                self.update_closing = False
+                self.updater.reset_install()
+                raise LauncherError("Не удалось запустить установщик. Проверь launcher.log или повтори вручную.") from None
+            self.window.destroy()
+        finally:
+            self.gate.release()
 
     def _cmd_create(self, name, version, loader):
         def create():
@@ -766,6 +822,8 @@ def main(data_dir=DATA_DIR):
     data_dir.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=data_dir / "launcher.log", encoding="utf-8", level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
+    if installed_directory() and installation_running(data_dir):
+        return
     with (data_dir / ".launcher.lock").open("a+b") as lock:
         try:
             lock.seek(0)
@@ -782,6 +840,8 @@ def main(data_dir=DATA_DIR):
 
             notice.expose(close_notice)
             webview.start(gui="edgechromium", icon=str(WINDOW_ICON))
+            return
+        if installed_directory() and installation_running(data_dir):
             return
         desktop = Desktop(data_dir)
         desktop.window = webview.create_window(
