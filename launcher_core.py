@@ -411,19 +411,19 @@ class Modrinth:
             raise LauncherError("Для модов выбери Fabric, Forge или NeoForge.")
 
     def compatible_version(self, profile: Profile, project_id: str, *, accept=None) -> dict:
-        versions = fetch_json(
-            f"{MODRINTH_API}/project/{quote(project_id, safe='')}/version",
-            loaders=json.dumps([profile.loader]), game_versions=json.dumps([profile.version]),
-            include_changelog="false",
-        )
-        compatible = [
-            item for item in versions
-            if self.is_compatible(profile, item) and item.get("files")
-            and (accept is None or accept(item))
-        ]
+        compatible = [item for item in self.project_versions(profile, project_id, changelog=False)
+                      if accept is None or accept(item)]
         if not compatible:
             raise LauncherError(f"У проекта {project_id} нет клиентской сборки для {profile.version} / {profile.loader}.")
         return max(compatible, key=lambda item: (item.get("version_type") == "release", item["date_published"]))
+
+    def project_versions(self, profile: Profile, project_id: str, *, changelog=True) -> list:
+        versions = fetch_json(
+            f"{MODRINTH_API}/project/{quote(project_id, safe='')}/version",
+            loaders=json.dumps([profile.loader]), game_versions=json.dumps([profile.version]),
+            include_changelog="true" if changelog else "false",
+        )
+        return [item for item in versions if self.is_compatible(profile, item) and item.get("files")]
 
     @staticmethod
     def is_compatible(profile: Profile, version: dict) -> bool:
@@ -456,11 +456,13 @@ class Modrinth:
                 files.append((path.name, item.get("title", name), item.get("version", "Версия не определена")))
         return files
 
-    def plan_install(self, profile: Profile, hit: dict):
+    def plan_install(self, profile: Profile, hit: dict, *, replace_existing=False):
         self.require_loader(profile)
         installed = self.installed(profile)
         main_id = hit["project_id"]
-        if main_id in installed:
+        if replace_existing:
+            installed.pop(main_id, None)
+        elif main_id in installed:
             return {}, {}
         files = {}
         resolved = {}
@@ -473,6 +475,8 @@ class Modrinth:
                 return project_id
             if version_id:
                 version = fetch_json(f"{MODRINTH_API}/version/{quote(version_id, safe='')}")
+                if version.get("id") != version_id or (project_id is not None and version.get("project_id") != project_id):
+                    raise LauncherError("Запрошенная версия не принадлежит этому проекту.")
             else:
                 version = self.compatible_version(profile, project_id)
             if not self.is_compatible(profile, version):
@@ -492,7 +496,10 @@ class Modrinth:
                 "title": titles.get(project_id) or version["name"],
                 "filename": safe_filename(file["filename"]),
                 "version": version["version_number"], "version_id": version["id"], "requires": [],
-                "required_versions": {},
+                "required_versions": {}, "incompatible": [
+                    {key: dep[key] for key in ("project_id", "version_id", "file_name") if dep.get(key)}
+                    for dep in version.get("dependencies", []) if dep.get("dependency_type") == "incompatible"
+                ],
                 "icon_url": hit.get("icon_url") if project_id == main_id else None,
             }
             resolved[project_id] = mod
@@ -566,8 +573,10 @@ class Modrinth:
                 raise
         return len(resolved)
 
-    def plan_enable(self, profile, projects, *, resolved=None, files=None):
+    def plan_enable(self, profile, projects, *, resolved=None, files=None, replacing=None):
         installed = self.installed(profile)
+        if replacing is not None:
+            installed.pop(replacing, None)
         resolved = dict(resolved or {})
         files = dict(files or {})
         seen = set()

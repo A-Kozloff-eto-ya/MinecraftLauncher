@@ -29,7 +29,7 @@ const icons={
 const ico=(k,extra='')=>`<svg ${extra} viewBox="0 0 24 24" fill="${k==='triangle'?'currentColor':'none'}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[k==='triangle'?'play':k]||icons.cube}"/></svg>`;
 const logo='<img class="brand-mark" src="brand.svg" alt="" aria-hidden="true" draggable="false">';
 const attr=(a,k)=>`data-do="${a}"${k===undefined?'':` data-key="${esc(k)}"`}`;
-const mutate=new Set(['play','playWithoutSkins','create','createModded','importBuild','install','skinAdd','skinCopy','skinEdit','skinCape','skinNoCape','skinDelete','skinEquip','saveSettings','versions','edit','copy','exportBuild','delete','repair','importMods','toggleMod','removeMod']);
+const mutate=new Set(['play','playWithoutSkins','create','createModded','importBuild','install','skinAdd','skinCopy','skinEdit','skinCape','skinNoCape','skinDelete','skinEquip','saveSettings','versions','edit','copy','exportBuild','delete','repair','importMods','toggleMod','removeMod','switchModVersion','undoModVersion']);
 const btn=(label,glyph,a,key,kind='',disabled=false,title=label)=>`<button type="button" class="btn ${kind}" ${attr(a,key)} ${mutate.has(a)?'data-lock':''} ${disabled||mutate.has(a)&&locked()?'disabled':''} title="${esc(title)}" aria-label="${esc(title)}">${glyph?ico(glyph):''}${label?`<span class="btn-label">${esc(label)}</span>`:''}</button>`;
 const field=(label,content,full=false)=>`<label class="field${full?' full':''}"><span>${esc(label)}</span>${content}</label>`;
 const input=(id,value='',other='')=>`<input id="${id}" value="${esc(value)}" ${other}>`;
@@ -58,13 +58,13 @@ function modIcon(url,name){
 const routes={home:['Играть','play'],discover:['Каталог','compass'],skins:['Персонаж','shirt'],settings:['Настройки','settings'],detail:['Сборка','cube']};
 const s={route:'home',detail:null,tab:'overview',profiles:[],recent:[],selected:null,nickname:'Player',activity:{},reduceMotion:false,
  query:'',sort:'name',view:'grid',target:'', catalog:{query:'',sort:'downloads',serial:0,hits:[],seen:new Set(),installed:new Set(),total:0,offset:0},
- mods:null,modQuery:'',modNames:new Set(),appearance:null,look:null,avatar:{},walking:true};
+ mods:null,modUndo:null,modQuery:'',modNames:new Set(),appearance:null,look:null,avatar:{},walking:true};
 let updateRun=null;
 let history=[['home',null]], index=0, toastTimer, cancelModal, lastActivity, searchTimer, booted=false;
 const by=id=>s.profiles.find(p=>p.id===id), selected=()=>by(s.selected), current=()=>by(s.detail);
 const locked=()=>Boolean(s.activity.running||s.activity.busy);
 const tracked=new Set(['versions','create','play','repair','copy','delete','import_build','export_build','import_mods','export_mods',
- 'project','install','toggle_mod','remove_mod','commit','skin_add','skin_copy_default','skin_edit','skin_cape','skin_delete','skin_equip','settings']);
+ 'project','install','toggle_mod','remove_mod','mod_versions','mod_version_plan','mod_version_undo','commit','skin_add','skin_copy_default','skin_edit','skin_cape','skin_delete','skin_equip','settings']);
 let outstanding=0,pollTimer,observing=false;
 function scheduleActivity(delay){
  clearTimeout(pollTimer);
@@ -286,12 +286,16 @@ function modRows(){
  return `<div class="result-list">${list.map(m=>`<article class="result surface installed-result"><label class="mod-selection"><input type="checkbox" class="pick-mod" aria-label="Отметить ${esc(m.name)}" data-key="${esc(m.file)}" ${s.modNames.has(m.file)?'checked':''}></label>
    ${modIcon(m.icon,m.name)}<div class="result-details">${m.project?`<button class="result-title truncate" ${attr('project',m.project)}>${esc(m.name)}</button>`:`<span class="result-title truncate">${esc(m.name)}</span>`}
    <span class="meta">${esc(m.version)} · ${m.enabled?'Включён':'Отключён'}</span><small class="muted truncate">${esc(m.file)}</small></div>
-   <div class="row">${btn(m.enabled?'Отключить':'Включить','','toggleMod',m.file)}${btn('','close','removeMod',m.file,'icon danger',false,'Удалить '+m.name)}</div></article>`).join('')}</div>`;
+   <div class="row wrap mod-row-actions">${m.versioned?btn('Сменить версию','refresh','switchModVersion',m.project,'compact ghost',false,'Сменить версию: '+m.name):''}${btn(m.enabled?'Отключить':'Включить','','toggleMod',m.file)}${btn('','close','removeMod',m.file,'icon danger',false,'Удалить '+m.name)}</div></article>`).join('')}</div>`;
+}
+function modUndoAction(){
+ const u=s.modUndo;
+ return u?`<div class="mod-undo"><small>${esc(u.title)} · ${esc(u.old)} → ${esc(u.new)}</small>${btn('Откатить смену версии','left','undoModVersion',s.detail,'compact')}</div>`:'';
 }
 function content(p){
  if(p.loader==='vanilla') return empty('cube','Эта сборка без модов','Для установки модов нужна сборка с поддерживаемым загрузчиком.',btn('Создать сборку с модами','plus','createModded',undefined,'primary'));
  return `<div class="mods-controls"><div class="toolbar wrap">${search('mod-search','Установленные моды',s.modQuery)}${btn('Найти в каталоге','compass','discoverFor',p.id)}${btn('Добавить файлы','upload','importMods',p.id)}</div>
- <div class="mods-actions"><div class="row wrap">${btn('Папка модов','folder','modFolder',p.id,'compact')}${btn('Экспорт ZIP','download','exportMods',p.id,'compact',!s.modNames.size)}</div><span id="mod-count" role="status">Отмечено: ${s.modNames.size}</span></div></div><div id="mod-results">${modRows()}</div>`;
+ <div class="mods-actions"><div class="row wrap">${btn('Папка модов','folder','modFolder',p.id,'compact')}${btn('Экспорт ZIP','download','exportMods',p.id,'compact',!s.modNames.size)}</div><span id="mod-count" role="status">Отмечено: ${s.modNames.size}</span></div></div><div id="mod-undo">${modUndoAction()}</div><div id="mod-results">${modRows()}</div>`;
 }
 const section=(title,body)=>`<section class="surface section"><h3>${title}</h3>${body}</section>`;
 const foot=(...buttons)=>`<div class="foot">${buttons.join('')}</div>`;
@@ -515,7 +519,7 @@ async function navigate(route,id=null,push=true){
  if(changed&&s.route==='discover')cancelSearch();
  if(push&&changed){history=[...history.slice(0,index+1),[route,id]];index++;}
  if(route==='detail'&&s.detail!==id){
-  s.tab='overview';s.mods=null;s.modNames.clear();s.modQuery='';s.selected=id;
+  s.tab='overview';s.mods=null;s.modUndo=null;s.modNames.clear();s.modQuery='';s.selected=id;
  }
  if(changed){main.scrollTop=0;closeMenu();}Object.assign(s,{route,detail:id});render(changed);main.focus({preventScroll:true});
  if(route==='discover') await catalogLoad();
@@ -530,11 +534,14 @@ function syncModSelection(){
 async function reloadMods(){
  const id=s.detail;if(!id||by(id)?.loader==='vanilla')return;
  const request=++modRequest;
- const mods=await rpc('mods',{identifier:id});
+ const response=await rpc('mods',{identifier:id,include_undo:true});
  if(s.detail!==id||request!==modRequest) return;
+ const mods=Array.isArray(response)?response:response.mods;
+ s.modUndo=response.undo||null;
  s.mods=mods;s.modNames=new Set(mods.filter(x=>s.modNames.has(x.file)).map(x=>x.file));
  const results=$('#mod-results');
  if(results){results.innerHTML=modRows();syncModSelection();}
+ const undo=$('#mod-undo');if(undo)undo.innerHTML=modUndoAction();
 }
 let appearanceRequest=0;
 async function reloadAppearance(preferred){
@@ -589,7 +596,7 @@ function editLook(id){
 const val=id=>$('#'+id)?.value;
 const checked=id=>Boolean($('#'+id)?.checked);
 const lines=items=>`<ul class="lines">${items.map(text=>`<li>${esc(text)}</li>`).join('')}</ul>`;
-function modal(title,body,{label='Готово',submit,cancel,wide=false,danger=false,icon,eyebrow}={}){
+function modal(title,body,{label='Готово',submit,cancel,wide=false,danger=false,icon,eyebrow,inlineErrors=false}={}){
  closeMenu();
  if(dialog.open) closeModal();
  cancelModal=cancel;dialog.classList.toggle('wide',wide);
@@ -613,7 +620,7 @@ function modal(title,body,{label='Готово',submit,cancel,wide=false,danger=
   delete dialog.dataset.operationResult;
   const dismiss=[...dialog.querySelectorAll('[data-do=dismiss]')];dismiss.forEach(x=>{x.disabled=true;});paintCancel();
   try{await submit();}catch(err){
-   if(err.cancelled&&button.isConnected)dialog.dataset.operationResult=err.message;
+   if((err.cancelled||inlineErrors)&&button.isConnected)dialog.dataset.operationResult=err.message;
    else reportError(err);
   }finally{
    button.disabled=false;dismiss.forEach(x=>{x.disabled=false;});
@@ -744,13 +751,57 @@ async function confirmPlan(d,done){
   return `<div class="pick-row"><strong>${esc(e.name)}</strong>${e.reason?`<small class="muted">${esc(e.reason)}</small>`:''}
   ${['ok','warn','conflict'].includes(e.state)?checkbox('import-choice-'+i,statuses[e.state],e.state==='ok'):`<small>${esc(statuses[e.state])}</small>`}</div>`;
  }).join('');
- modal(d.title,(d.name?field('Название сборки',input('import-name',d.name,'required maxlength="80"')):'')+(d.lines?.length?lines(d.lines):'')+entries,{
+ const versions=d.modVersion?`<div class="update-versions mod-version-summary"><div><span>Текущая версия</span><strong>${esc(d.modVersion.old)}</strong></div><div><span>Выбранная версия</span><strong>${esc(d.modVersion.new)}</strong></div></div>`:'';
+ modal(d.title,versions+(d.name?field('Название сборки',input('import-name',d.name,'required maxlength="80"')):'')+(d.lines?.length?lines(d.lines):'')+entries,{
   label:d.label,wide:Boolean(d.entries),icon:d.entries?'upload':'download',eyebrow:d.entries?'Локальные файлы':'Проверка перед установкой',
   cancel:()=>rpc('cancel',{token:d.token}).catch(()=>{}),
   submit:async()=>{
    const args={token:d.token,values:{name:val('import-name'),selected:(d.entries||[]).map((_,i)=>checked('import-choice-'+i))}};
+   if(d.modVersion){
+    let result;
+    try{result=await rpc('commit',args);}catch(error){closeModal(true);reportError(error);return;}
+    closeModal(true);if(done)await done(result);return;
+   }
    closeModal(true);const result=await rpc('commit',args);if(done)await done(result);
   }});
+}
+async function switchModVersion(project){
+ const profile=current();if(!profile)return;
+ const filename=s.mods?.find(m=>m.project===project&&m.versioned)?.file;
+ if(!filename)return;
+ const identifier=profile.id,d=await rpc('mod_versions',{identifier,project});
+ if(s.detail!==identifier||s.tab!=='content'||dialog.open)return;
+ const versions=d.versions.filter(v=>v.id!==d.currentId);
+ if(!versions.length){modal(d.title,'<p class="modal-lead">Других совместимых версий пока нет.</p>',{icon:'refresh',eyebrow:profile.name});return;}
+ modal('Сменить версию мода',`<p class="modal-lead">${esc(d.title)} · установлена версия <strong>${esc(d.current)}</strong></p>
+  <div id="mod-version-picker"></div>${checkbox('mod-version-tests','Показывать тестовые версии')}
+  <p id="mod-version-notes" class="mod-version-notes muted"></p>`,{
+   icon:'refresh',eyebrow:`${profile.name} · ${profile.edition}`,label:'Проверить изменения',inlineErrors:true,
+   submit:async()=>{
+    const version=val('mod-version');
+    picker.inert=true;tests.disabled=true;closeSelect();
+    let plan;
+    try{plan=await rpc('mod_version_plan',{identifier,project,version});}
+    finally{picker.inert=false;tests.disabled=false;}
+    await confirmPlan(plan,async()=>{if(s.detail===identifier)await reloadMods();notify('Версия мода изменена. Откат доступен во вкладке «Контент».');});
+   },
+  });
+ const labels={release:'',beta:' · Бета',alpha:' · Альфа'};
+ const picker=$('#mod-version-picker'),tests=$('#mod-version-tests'),notes=$('#mod-version-notes');
+ const updateNotes=()=>{
+  const choice=versions.find(v=>v.id===val('mod-version'));
+  notes.textContent=choice?(choice.notes||'Автор не добавил описание изменений.'):'Нет других стабильных версий. Можно показать тестовые.';
+  delete dialog.dataset.operationResult;paintCancel();
+ };
+ const draw=()=>{
+  closeSelect();
+  const shown=versions.filter(v=>tests.checked||v.channel==='release'),previous=val('mod-version');
+  picker.innerHTML=shown.length?field('Версия для установки',select('mod-version',shown.map(v=>[v.id,`${v.version}${labels[v.channel]||''}${v.date?' · '+v.date:''}`]),previous,'Версия для установки')):'';
+  $('button[type=submit]',dialog).disabled=!shown.length;
+  mountSelects(picker);updateNotes();
+ };
+ picker.addEventListener('change',updateNotes);
+ tests.addEventListener('change',draw);draw();
 }
 async function create(modded=false){
  if(locked()) return;
@@ -918,6 +969,16 @@ const actions={
   if(paths)await confirmPlan(await rpc('import_mods',{identifier,paths}),async count=>{await reloadMods();notify(`Импортировано файлов: ${count}.`);});
  },
  toggleMod:async filename=>{const plan=await rpc('toggle_mod',{identifier:s.detail,filename});if(plan)await confirmPlan(plan,reloadMods);else await reloadMods();},
+ switchModVersion,
+ undoModVersion:identifier=>{
+  const u=s.modUndo;if(!u)return;
+  modal('Откатить смену версии',`<p class="modal-lead">Вернуть «${esc(u.title)}» с версии ${esc(u.new)} на ${esc(u.old)}?</p>
+   <p class="muted">Лаунчер вернёт файлы модов из снимка. Миры и конфиги не изменятся.</p>`,{
+    icon:'refresh',label:'Откатить',inlineErrors:true,submit:async()=>{
+     await rpc('mod_version_undo',{identifier});closeModal(true);if(s.detail===identifier)await reloadMods();notify('Прежняя версия мода восстановлена.');
+    },
+   });
+ },
  removeMod:filename=>modal('Удалить мод',`<p class="muted">${esc(filename)}</p>`,{label:'Удалить',danger:true,
   submit:async()=>{await rpc('remove_mod',{identifier:s.detail,filename});closeModal(true);await reloadMods();}
  }),

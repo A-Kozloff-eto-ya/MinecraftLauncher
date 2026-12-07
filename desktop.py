@@ -29,6 +29,7 @@ from desktop_files import browse, destination, open_file, places, save_target
 from launcher_core import Game, LOADERS, MODRINTH_API, LauncherError, Modrinth, fetch_json, read_json, write_json
 from launcher_update import LauncherUpdater, RELEASES_URL, installation_running, installed_directory
 from local_mods import export_mods, import_preview, read_mod
+from mod_versioning import ModVersionChanges
 from operation import Operation, OperationCancelled, checkpoint, finish_operation, operation_context
 from skin_library import GAME_LOOK, SkinLibrary
 
@@ -648,7 +649,7 @@ class Desktop:
             )
         return self._job("Подбираю совместимую версию и зависимости…", plan, cancellable=True)
 
-    def _cmd_mods(self, identifier):
+    def _cmd_mods(self, identifier, include_undo=False):
         profile = self._profile(identifier)
         if profile.loader == "vanilla":
             return []
@@ -668,8 +669,35 @@ class Desktop:
                            "version": (local.version if local else None) or version, "enabled": filename == original,
                            "icon": remote.get("icon_url") or (image_data(local.icon)
                                                             if local and local.icon and len(local.icon) < 500_000 else None),
-                           "project": project})
-        return result
+                           "project": project, "versioned": bool(remote.get("version_id"))})
+        return {"mods": result, "undo": ModVersionChanges(profile, self.api).undo_info()} if include_undo else result
+
+    def _cmd_mod_versions(self, identifier, project):
+        changes = ModVersionChanges(self._profile(identifier), self.api)
+        return self._job("Получаю совместимые версии мода…", lambda: changes.versions(project), cancellable=True)
+
+    def _cmd_mod_version_plan(self, identifier, project, version):
+        profile = self._profile(identifier)
+        changes = ModVersionChanges(profile, self.api)
+
+        def preview():
+            plan = changes.plan(project, version)
+            lines = [f"Сборка «{profile.name}» · {profile.edition}"]
+            if not plan["enabled"]:
+                lines.append("Мод останется отключённым.")
+            lines.extend(f"Добавить{' отключённую' if not plan['enabled'] else ''} зависимость: {name}"
+                         for name in plan["dependencies"])
+            lines.extend(f"Включить зависимость: {target}" for _, target in plan["switches"])
+            lines.append("Лаунчер меняет только файлы модов. Миры и конфиги не входят в откат.")
+            return self._confirm(lambda _: changes.apply(plan, self._status),
+                                 title=f"Сменить версию «{plan['title']}»", label="Применить версию",
+                                 modVersion={"old": plan["old"], "new": plan["new"]}, lines=lines)
+
+        return self._job("Проверяю версию, зависимости и конфликты…", preview, cancellable=True)
+
+    def _cmd_mod_version_undo(self, identifier):
+        changes = ModVersionChanges(self._profile(identifier), self.api)
+        return self._job("Готовлю откат мода…", lambda: changes.undo(self._status), cancellable=True)
 
     def _cmd_toggle_mod(self, identifier, filename):
         profile = self._profile(identifier)

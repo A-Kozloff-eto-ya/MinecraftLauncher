@@ -359,6 +359,13 @@ button.result-title:hover { color: var(--green-text) }
 .installed-result { gap: var(--space-4); contain-intrinsic-block-size: auto 62px }
 .mod-selection { display: grid; place-items: center; flex: none; width: 32px; height: 32px; cursor: pointer }
 .installed-result .mod-image { width: 44px; height: 44px }
+.mod-row-actions { justify-content: flex-end; gap: var(--space-2) }
+.mod-undo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3);
+  margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: 10px; color: var(--muted) }
+.mod-undo small { overflow-wrap: anywhere }
+.mod-version-summary > div:last-child { background: var(--green-bg); color: var(--green-text) }
+.mod-version-notes { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--base); border: 1px solid var(--line); border-radius: 9px; padding: var(--space-3); font-size: 13px }
 .installed-result :is(button,input) { scroll-margin-top: 136px }
 .tabs { display: flex; gap: var(--space-2); border-bottom: 1px solid var(--border); margin: 0 0 var(--space-4); overflow: auto }
 .tabs button { border-bottom: 2px solid transparent; padding: var(--space-3); color: var(--muted); font-weight: 650; white-space: nowrap }
