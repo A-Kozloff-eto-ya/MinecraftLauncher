@@ -68,6 +68,8 @@ input[type=checkbox]::before {
 }
 input[type=checkbox]:checked { background: var(--green); border-color: var(--green) }
 input[type=checkbox]:checked::before { opacity: 1; transform: translateY(-1px) rotate(-45deg) }
+input[type=checkbox]:indeterminate { background: var(--green); border-color: var(--green) }
+input[type=checkbox]:indeterminate::before { height: 0; border-width: 0 0 2px; opacity: 1; transform: none }
 :is(.checkbox, .mod-selection):hover > input[type=checkbox]:enabled, input[type=checkbox]:hover:enabled {
   border-color: var(--focus); box-shadow: 0 0 0 3px #67e69b1c;
 }
@@ -366,6 +368,27 @@ button.result-title:hover { color: var(--green-text) }
 .mod-version-summary > div:last-child { background: var(--green-bg); color: var(--green-text) }
 .mod-version-notes { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
   background: var(--base); border: 1px solid var(--line); border-radius: 9px; padding: var(--space-3); font-size: 13px }
+.mod-update-list, .mod-update-summary { display: grid; gap: var(--space-3) }
+.bulk-mod-picker { justify-content: space-between }
+.mod-update-card, .mod-update-summary li { display: grid; gap: var(--space-2); padding: var(--space-3);
+  border: 1px solid var(--line); border-radius: 10px; background: var(--base); overflow-wrap: anywhere }
+.mod-update-card { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); align-items: start; column-gap: var(--space-4) }
+.mod-update-identity { display: grid; gap: 5px }
+.mod-update-card > details { grid-column: 1 / -1 }
+@media (max-width: 620px) { .mod-update-card { grid-template-columns: minmax(0,1fr) } }
+.mod-update-summary { padding: 0; list-style: none }
+.mod-update-summary li > span, .mod-update-notes, .mod-update-skipped { color: var(--muted); font-size: 13px }
+.mod-update-notes summary, .mod-update-skipped summary { width: fit-content; cursor: pointer }
+.mod-update-notes p, .mod-update-skipped p { margin-top: var(--space-2) }
+.bulk-preflight { flex: 1 0 100%; max-height: 135px; overflow: auto; display: grid; gap: 7px; color: var(--muted);
+  border: 1px solid var(--line); border-radius: 9px; padding: 8px 11px; font-size: 13px; overflow-wrap: anywhere }
+.bulk-preflight[data-state=conflict] { border-color: #9c6838; background: #30271f; color: #efc99e }
+.bulk-preflight[data-state=ready] { color: var(--green-text) }
+.bulk-preflight > button { justify-self: start }
+.bulk-conflict-columns { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); gap: 8px 18px }
+.bulk-conflict-columns > div, .mod-picker-identity { display: grid; gap: 3px }
+.bulk-conflict-columns > div > strong { color: var(--fg); font-size: 14px }
+.bulk-conflict-columns small { color: var(--muted) }
 .installed-result :is(button,input) { scroll-margin-top: 136px }
 .tabs { display: flex; gap: var(--space-2); border-bottom: 1px solid var(--border); margin: 0 0 var(--space-4); overflow: auto }
 .tabs button { border-bottom: 2px solid transparent; padding: var(--space-3); color: var(--muted); font-weight: 650; white-space: nowrap }

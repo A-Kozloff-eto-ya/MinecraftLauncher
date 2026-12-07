@@ -42,7 +42,10 @@ class TestModVersioning(unittest.TestCase):
             if "/project/" in url:
                 project = url.split("/")[-2]
                 return [item for item in self.versions.values() if item["project_id"] == project]
-            return self.versions[url.rsplit("/", 1)[-1]]
+            key = url.rsplit("/", 1)[-1]
+            if key not in self.versions:
+                raise LauncherError("Version not found")
+            return self.versions[key]
 
         api = patch("launcher_core.fetch_json", side_effect=fake_api)
         api.start()
@@ -110,7 +113,7 @@ class TestModVersioning(unittest.TestCase):
         self.versions["new"]["dependencies"] = []
         self.previous["dep"]["required_versions"] = {"main": "old"}
         write_json(self.receipt, self.previous)
-        with self.assertRaisesRegex(LauncherError, "нужна другая версия"):
+        with self.assertRaisesRegex(LauncherError, "версия с ID old"):
             self.change.plan("main", "new")
         self.download.assert_not_called()
 
@@ -168,6 +171,169 @@ class TestModVersioning(unittest.TestCase):
         self.assertEqual(content["data"]["undo"]["new"], "new")
         self.assertTrue(desktop.invoke("mod_version_undo", identifier)["ok"])
         self.assertIsNone(desktop.invoke("mods", identifier | {"include_undo": True})["data"]["undo"])
+
+    def install_second(self, *, disabled=False):
+        self.previous["dep"] = {"title": "Библиотека", "filename": "lib.jar", "version": "lib", "version_id": "lib"}
+        write_json(self.receipt, self.previous)
+        (self.mods / ("lib.jar.disabled" if disabled else "lib.jar")).write_bytes(b"lib")
+        self.versions["libnext"] = build_version("dep", "libnext", "lib-next.jar")
+
+    def test_batch_scan_only_offers_newer_stable_compatible_versions(self):
+        self.install_second(disabled=True)
+        self.versions["old"] = build_version("main", "old", "old.jar")
+        for key in ("old", "lib"):
+            self.versions[key]["date_published"] = "2026-11-28T04:30:00Z"
+        self.versions["older"] = build_version("main", "older", "older.jar")
+        self.versions["older"]["date_published"] = "2026-11-25T04:30:00Z"
+        self.versions["beta"] = build_version("main", "beta", "beta.jar", channel="beta")
+        self.versions["wrong"] = build_version("main", "wrong", "fake.jar", loader="forge")
+        (self.mods / "local.jar").write_bytes(b"local")
+        progress = []
+        results = self.change.updates(lambda done, total: progress.append((done, total)))
+        rows = {row["project"]: row for row in results["updates"]}
+        self.assertEqual([x["id"] for x in rows["main"]["choices"]], ["new"])
+        self.assertEqual([x["id"] for x in rows["dep"]["choices"]], ["libnext"])
+        self.assertFalse(rows["dep"]["enabled"])
+        self.assertEqual(results["local"], 1)
+        self.assertEqual(progress, [(0, 2), (1, 2), (2, 2)])
+        self.download.assert_not_called()
+
+    def test_joint_update_accepts_new_required_version_and_undoes_entire_batch(self):
+        self.install_second()
+        self.versions["new"]["dependencies"] = [dependency("required", "dep", "libnext")]
+        with self.assertRaisesRegex(LauncherError, "libnext.*lib"):
+            self.change.plan_updates({"main": "new"}, {"main": "old"})
+        plan = self.change.plan_updates({"main": "new", "dep": "libnext"}, {"main": "old", "dep": "lib"})
+        self.assertFalse(plan["extras"])
+        self.assertEqual(len(plan["versions"]), 2)
+        self.change.apply(plan, lambda _: None)
+        self.assertEqual({x.name for x in self.mods.iterdir()}, {"new.jar", "lib-next.jar"})
+        self.assertEqual(len(self.change.undo_info()["versions"]), 2)
+        self.change.undo(lambda _: None)
+        self.assertEqual({x.name for x in self.mods.iterdir()}, {"old.jar", "lib.jar"})
+        self.assertEqual(read_json(self.receipt, {}), self.previous)
+
+    def test_batch_conflict_or_late_download_error_never_applies_a_subset(self):
+        self.install_second()
+        keys, original = {"main": "new", "dep": "libnext"}, {"main": "old", "dep": "lib"}
+        self.versions["new"]["dependencies"] = [dependency("incompatible", "dep", "libnext")]
+        with self.assertRaisesRegex(LauncherError, "несовместим"):
+            self.change.plan_updates(keys, original)
+        self.download.assert_not_called()
+        self.versions["new"]["dependencies"] = []
+        plan = self.change.plan_updates(keys, original)
+
+        def partial(file, destination):
+            if file["filename"] == "lib-next.jar":
+                raise OSError("network interrupted")
+            destination.write_bytes(b"downloaded")
+
+        self.download.side_effect = partial
+        with self.assertRaises(OSError):
+            self.change.apply(plan, lambda _: None)
+        self.assertIsNone(self.change.undo_info())
+        self.assertEqual({x.name for x in self.mods.iterdir()}, {"old.jar", "lib.jar"})
+        self.assertEqual(read_json(self.receipt, {}), self.previous)
+
+    def test_batch_does_not_enable_a_selected_disabled_mod(self):
+        self.install_second(disabled=True)
+        keys, original = {"main": "new", "dep": "libnext"}, {"main": "old", "dep": "lib"}
+        plan = self.change.plan_updates(keys, original)
+        self.assertTrue(plan["downloads"]["dep"].endswith(".disabled"))
+        self.versions["new"]["dependencies"] = [dependency("required", "dep", "libnext")]
+        with self.assertRaisesRegex(LauncherError, "нужен отключённый"):
+            self.change.plan_updates(keys, original)
+
+    @unittest.skipUnless(os.name == "nt", "The desktop launcher runs on Windows")
+    def test_bulk_bridge_previews_only_choices_from_this_build_scan(self):
+        from desktop import Desktop
+
+        self.install_second()
+        self.versions["old"] = build_version("main", "old", "old.jar")
+        for key in ("old", "lib"):
+            self.versions[key]["date_published"] = "2026-11-28T04:30:00Z"
+        desktop = Desktop(self.root / "app")
+        desktop.api = self.api
+        desktop.profiles["fixture"] = self.profile
+        args = {"identifier": "fixture", "scan": desktop._cmd_mod_updates("fixture")["token"]}
+        with self.assertRaisesRegex(LauncherError, "вне списка"):
+            desktop._cmd_mod_updates_plan(**args, selected={"main": "old"})
+        self.assertEqual(desktop._cmd_mod_update_notes(**args, project="main", version="new"), "Исправления")
+        plan = desktop._cmd_mod_updates_plan(**args, selected={"main": "new", "dep": "libnext"})
+        self.assertEqual(len(plan["modUpdates"]), 2)
+        self.download.assert_not_called()
+        desktop._cmd_commit(plan["token"])
+        self.assertEqual(len(desktop._cmd_mods("fixture", include_undo=True)["undo"]["versions"]), 2)
+        with self.assertRaisesRegex(LauncherError, "устарел"):
+            desktop._cmd_mod_updates_plan(**args, selected={"main": "new"})
+
+    @unittest.skipUnless(os.name == "nt", "The desktop launcher runs on Windows")
+    def test_preflight_names_and_offers_exact_older_dependency(self):
+        from desktop import Desktop
+
+        self.install_second()
+        self.previous["main"].update(title="Iris Shaders", version="1.8.7")
+        self.previous["dep"].update(title="Sodium", version="0.6.13")
+        write_json(self.receipt, self.previous)
+        self.versions["old"] = build_version("main", "old", "old.jar")
+        self.versions["old"]["dependencies"] = [dependency("required", "dep", "lib")]
+        self.versions["need"] = build_version("dep", "need", "lib-old.jar")
+        self.versions["need"].update(version_number="0.6.12", date_published="2026-10-25T04:30:00Z")
+        self.versions["new"].update(version_number="1.8.8", dependencies=[dependency("required", "dep", "need")])
+        self.versions["libnext"]["version_number"] = "0.7.0"
+        for key in ("old", "lib"):
+            self.versions[key]["date_published"] = "2026-11-28T04:30:00Z"
+        desktop = Desktop(self.root / "app")
+        desktop.api = self.api
+        desktop.profiles["fixture"] = self.profile
+        data = desktop._cmd_mod_updates("fixture")
+        args = {"identifier": "fixture", "scan": data["token"]}
+        sodium = next(row for row in data["updates"] if row["project"] == "dep")
+        self.assertEqual([choice["id"] for choice in sodium["choices"]], ["libnext"])
+
+        # With Iris unchanged, simply keep the Sodium version it already uses.
+        status = desktop._cmd_mod_updates_preflight(**args, selected={"dep": "libnext"})
+        self.assertEqual(status["details"]["dependent"], "Iris Shaders")
+        self.assertEqual(status["details"]["dependentVersion"], "1.8.7")
+        self.assertEqual(status["repair"]["label"], "Оставить Sodium 0.6.13")
+        self.assertTrue(status["repair"]["keep"])
+
+        # With Iris selected, offer the exact version even when older and absent in the initial list.
+        status = desktop._cmd_mod_updates_preflight(**args, selected={"main": "new", "dep": "libnext"})
+        self.assertEqual(status["details"]["dependentVersion"], "1.8.8")
+        self.assertIn("версия 0.6.12", status["problem"])
+        self.assertIn("0.7.0", status["problem"])
+        self.assertEqual(status["repair"]["label"], "Выбрать Sodium 0.6.12")
+        self.assertEqual(status["repair"]["row"]["choices"][-1]["id"], "need")
+        chosen = {"main": "new", "dep": "need"}
+        self.assertIsNone(desktop._cmd_mod_updates_preflight(**args, selected=chosen)["problem"])
+        preview = desktop._cmd_mod_updates_plan(**args, selected=chosen)
+        self.download.assert_not_called()
+        desktop._cmd_commit(preview["token"])
+        self.assertEqual({name.name for name in self.mods.iterdir()}, {"new.jar", "lib-old.jar"})
+
+    @unittest.skipUnless(os.name == "nt", "The desktop launcher runs on Windows")
+    def test_preflight_sees_installed_conflict_without_new_updates(self):
+        from desktop import Desktop
+
+        self.install_second()
+        self.previous["main"].update(title="Iris Shaders", required_versions={"dep": "need"})
+        self.previous["dep"].update(title="Sodium", version="0.7.0")
+        write_json(self.receipt, self.previous)
+        self.versions["old"] = build_version("main", "old", "old.jar")
+        self.versions["need"] = build_version("dep", "need", "lib-compat.jar")
+        self.versions["need"].update(version_number="0.6.13", date_published="2026-10-25T04:30:00Z")
+        desktop = Desktop(self.root / "app")
+        desktop.api = self.api
+        desktop.profiles["fixture"] = self.profile
+        data = desktop._cmd_mod_updates("fixture")
+        self.assertFalse(data["updates"])
+        args = {"identifier": "fixture", "scan": data["token"]}
+        status = desktop._cmd_mod_updates_preflight(**args, selected={})
+        self.assertIn("Iris Shaders", status["problem"])
+        self.assertIn("0.6.13", status["problem"])
+        self.assertEqual(status["repair"]["row"]["project"], "dep")
+        self.assertIsNone(desktop._cmd_mod_updates_preflight(**args, selected={"dep": "need"})["problem"])
 
 
 if __name__ == "__main__":

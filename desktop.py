@@ -26,9 +26,11 @@ from avatar_preview import avatar_surfaces, project_avatar, sample_skin
 from build_archives import export_build, import_build, inspect_build
 from build_profiles import BuildStore
 from desktop_files import browse, destination, open_file, places, save_target
-from launcher_core import Game, LOADERS, MODRINTH_API, LauncherError, Modrinth, fetch_json, read_json, write_json
+from launcher_core import (Game, LOADERS, MODRINTH_API, LauncherError, ModVersionConflict, Modrinth,
+                           display_mod_version, fetch_json, read_json, write_json)
 from launcher_update import LauncherUpdater, RELEASES_URL, installation_running, installed_directory
 from local_mods import export_mods, import_preview, read_mod
+from mod_sources import recognize_local_mods
 from mod_versioning import ModVersionChanges
 from operation import Operation, OperationCancelled, checkpoint, finish_operation, operation_context
 from skin_library import GAME_LOOK, SkinLibrary
@@ -172,6 +174,7 @@ class Desktop:
         self.search_lock = threading.Lock()
         self.pending = None
         self.pending_lock = threading.Lock()
+        self.mod_update_scan = None
 
     def invoke(self, action, args=None):
         """The bridge exposes launcher commands only, not filesystem or process primitives."""
@@ -629,12 +632,21 @@ class Desktop:
         profile = self._profile(identifier)
 
         def plan():
-            resolved, files = self.api.plan_install(profile, {"project_id": project, "title": title})
+            checks = self.api.dependency_checks(profile)
+            resolved, files = self.api.plan_install(profile, {"project_id": project, "title": title}, checks=checks)
             changes, install_plan = self.api.plan_enable(
                 profile, [key for mod in resolved.values() for key in mod["requires"]], resolved=resolved, files=files,
+                checks=checks,
             )
             if not resolved:
                 return None
+            install_mods, install_files = install_plan
+            installed = self.api.installed(profile)
+            checks.validates_local_changes(
+                (name for name, _, _ in self.api.list_files(profile, installed=installed)), installed, (),
+                [(source.name, target.name) for source, target in changes],
+                {mod["filename"]: install_files[key] for key, mod in install_mods.items()},
+            )
 
             def install(_):
                 self.api.toggle(profile, changes, install_plan, self._status)
@@ -644,8 +656,8 @@ class Desktop:
                 install,
                 title="Установить " + title, label="Установить",
                 lines=[f"{profile.name} · {profile.edition}"] +
-                [f"{item['title']} · {item['version']}" for item in resolved.values()] +
-                ["Включить: " + target.name for _, target in changes],
+                [f"{item['title']} · {display_mod_version(item['version'], profile)}" for item in install_mods.values()] +
+                ["Включить: " + target.name for _, target in changes] + sorted(checks.accepted | checks.notices),
             )
         return self._job("Подбираю совместимую версию и зависимости…", plan, cancellable=True)
 
@@ -666,7 +678,7 @@ class Desktop:
                 continue
             project, remote = by_file.get(original.casefold(), (None, {}))
             result.append({"file": filename, "name": remote.get("title") or (local.title if local else title),
-                           "version": (local.version if local else None) or version, "enabled": filename == original,
+                           "version": display_mod_version((local.version if local else None) or version, profile), "enabled": filename == original,
                            "icon": remote.get("icon_url") or (image_data(local.icon)
                                                             if local and local.icon and len(local.icon) < 500_000 else None),
                            "project": project, "versioned": bool(remote.get("version_id"))})
@@ -675,6 +687,12 @@ class Desktop:
     def _cmd_mod_versions(self, identifier, project):
         changes = ModVersionChanges(self._profile(identifier), self.api)
         return self._job("Получаю совместимые версии мода…", lambda: changes.versions(project), cancellable=True)
+
+    def _cmd_mod_recognize(self, identifier, filename):
+        profile = self._profile(identifier)
+        self.api.require_loader(profile)
+        return self._job("Ищу исходную версию файла в каталоге…",
+                         lambda: recognize_local_mods(profile, self.api, filename=filename), cancellable=True)
 
     def _cmd_mod_version_plan(self, identifier, project, version):
         profile = self._profile(identifier)
@@ -688,6 +706,7 @@ class Desktop:
             lines.extend(f"Добавить{' отключённую' if not plan['enabled'] else ''} зависимость: {name}"
                          for name in plan["dependencies"])
             lines.extend(f"Включить зависимость: {target}" for _, target in plan["switches"])
+            lines.extend(plan["fabric_checks"])
             lines.append("Лаунчер меняет только файлы модов. Миры и конфиги не входят в откат.")
             return self._confirm(lambda _: changes.apply(plan, self._status),
                                  title=f"Сменить версию «{plan['title']}»", label="Применить версию",
@@ -699,18 +718,123 @@ class Desktop:
         changes = ModVersionChanges(self._profile(identifier), self.api)
         return self._job("Готовлю откат мода…", lambda: changes.undo(self._status), cancellable=True)
 
+    def _cmd_mod_updates(self, identifier):
+        profile = self._profile(identifier)
+        changes = ModVersionChanges(profile, self.api)
+
+        def scan():
+            self.mod_update_scan = None
+
+            def progress(done, total):
+                self._max(total)
+                self._progress(done)
+                if total:
+                    self._status(f"Проверяю установленные моды · {done} из {total}")
+
+            def identify(done, total):
+                self._max(total)
+                self._progress(done)
+                self._status(f"Распознаю файлы модов · {done} из {total}" if total else "Проверяю связь модов с каталогом…")
+
+            sources = recognize_local_mods(profile, self.api, progress=identify)
+            catalog = {}
+            results = changes.updates(progress, catalog=catalog)
+            if sources["duplicateProjects"]:
+                ambiguous = set(sources["duplicateProjects"])
+                results["updates"] = [row for row in results["updates"] if row["project"] not in ambiguous]
+            finish_operation()
+            token = uuid.uuid4().hex
+            self.mod_update_scan = (token, identifier, {row["project"]: row for row in results["updates"]}, catalog, {})
+            return {**results, "token": token, "sources": sources}
+
+        return self._job("Проверяю обновления модов…", scan, cancellable=True)
+
+    def _mod_update_options(self, identifier, scan):
+        current = self.mod_update_scan
+        if current is None or current[:2] != (scan, identifier):
+            raise LauncherError("Список обновлений устарел. Проверь обновления ещё раз.")
+        return current[2], current[3], current[4]
+
+    def _cmd_mod_update_notes(self, identifier, scan, project, version):
+        options, _, _ = self._mod_update_options(identifier, scan)
+        row = options.get(project)
+        if row is None or not any(choice["id"] == version for choice in row["choices"]):
+            raise LauncherError("Эта версия не входит в список найденных обновлений.")
+        info = self.api.version_data(version)
+        if info.get("project_id") != project or info.get("id") != version:
+            raise LauncherError("Выбранная версия не принадлежит этому моду.")
+        return (info.get("changelog") or "")[:8000]
+
+    def _mod_update_selection(self, identifier, scan, selected):
+        options, catalog, manifest_cache = self._mod_update_options(identifier, scan)
+        if not isinstance(selected, dict):
+            raise LauncherError("Некорректный выбор обновлений.")
+        expected = {}
+        for project, version in selected.items():
+            row = options.get(project)
+            if row is None or not any(choice["id"] == version for choice in row["choices"]):
+                raise LauncherError("В выборе есть версия вне списка обновлений. Проверь обновления ещё раз.")
+            expected[project] = row["currentId"]
+        return options, catalog, manifest_cache, {key: selected[key] for key in options if key in selected}, expected
+
+    def _cmd_mod_updates_preflight(self, identifier, scan, selected):
+        options, catalog, manifest_cache, ordered, expected = self._mod_update_selection(identifier, scan, selected)
+        changes = ModVersionChanges(self._profile(identifier), self.api, manifest_cache)
+        try:
+            if ordered:
+                checked = changes.plan_updates(ordered, expected, catalog=catalog)["fabric_checks"]
+            else:
+                checked = changes.check_installed(catalog)
+        except ModVersionConflict as exc:
+            repair, hint = changes.suggest(exc, options, catalog)
+            return {"problem": str(exc), "details": exc.details, "repair": repair, "hint": hint}
+        except LauncherError as exc:
+            return {"problem": str(exc), "repair": None, "hint": ""}
+        return {"problem": None, "fabricChecks": checked}
+
+    def _cmd_mod_updates_plan(self, identifier, scan, selected):
+        profile = self._profile(identifier)
+        def preview():
+            _, catalog, manifest_cache, ordered, expected = self._mod_update_selection(identifier, scan, selected)
+            changes = ModVersionChanges(profile, self.api, manifest_cache)
+            plan = changes.plan_updates(ordered, expected, catalog=catalog)
+            lines = [f"Сборка «{profile.name}» · {profile.edition}"]
+            lines.extend(f"Добавить{' отключённую' if not item['enabled'] else ''} зависимость: {item['name']}"
+                         for item in plan["extras"])
+            lines.extend(f"Включить зависимость: {target}" for _, target in plan["switches"])
+            lines.extend(plan["fabric_checks"])
+            lines.append("Будут применены все выбранные версии вместе. Миры и конфиги не меняются.")
+
+            def apply(_):
+                self._max(len(plan["downloads"]))
+                changes.apply(plan, self._status, self._progress)
+                self.mod_update_scan = None
+
+            return self._confirm(apply, title="Применить обновления модов", label="Обновить выбранные",
+                                 modUpdates=plan["versions"], lines=lines)
+
+        return self._job("Проверяю выбранные версии и зависимости…", preview, cancellable=True)
+
     def _cmd_toggle_mod(self, identifier, filename):
         profile = self._profile(identifier)
 
         def plan():
             changes, actions = self.api.plan_toggle(profile, filename)
-            if len(changes) <= 1 and not actions[0]:
+            checks = self.api.dependency_checks(profile)
+            if filename.endswith(".disabled"):
+                installed = self.api.installed(profile)
+                checks.validates_local_changes(
+                    (name for name, _, _ in self.api.list_files(profile, installed=installed)), installed, (),
+                    [(source.name, target.name) for source, target in changes],
+                    {mod["filename"]: actions[1][key] for key, mod in actions[0].items()},
+                )
+            if len(changes) <= 1 and not actions[0] and not checks.notices:
                 self.api.toggle(profile, changes, actions, self._status)
                 return None
             return self._confirm(
                 lambda _: self.api.toggle(profile, changes, actions, self._status),
                 title="Изменить состояние модов", label="Применить",
-                lines=[target.name for _, target in changes] + [item["title"] for item in actions[0].values()],
+                lines=[target.name for _, target in changes] + [item["title"] for item in actions[0].values()] + sorted(checks.notices),
             )
         return self._job("Проверяю зависимости…", plan, cancellable=True)
 

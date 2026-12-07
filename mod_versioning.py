@@ -1,15 +1,20 @@
-"""Preview and replace a single tracked mod, with one persistent undo per build."""
+"""Preview and replace tracked mods, with one persistent undo per build."""
 from __future__ import annotations
 
 import re
 import shutil
 import tempfile
-from contextlib import suppress
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
+from datetime import datetime
+from itertools import islice
 from pathlib import Path
+from urllib.error import HTTPError
 from uuid import uuid4
 
 from build_profiles import is_link
-from launcher_core import LauncherError, read_json, safe_filename, write_json
+from launcher_core import LauncherError, display_mod_version, read_json, safe_filename, write_json
+from mod_sources import matches_receipt
 from operation import checkpoint, finish_operation
 
 
@@ -18,6 +23,18 @@ def jar_name(value):
     if not value.removesuffix(".disabled").casefold().endswith(".jar"):
         raise LauncherError("Ожидалось имя файла мода.")
     return value
+
+
+def version_id(value):
+    return isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9]{1,64}", value))
+
+
+def has_jar(item):
+    return any(file["filename"].lower().endswith(".jar") for file in item["files"])
+
+
+def published(item):
+    return datetime.fromisoformat(item["date_published"])
 
 
 def ensure_plain(path):
@@ -63,8 +80,9 @@ def check_conflicts(mods, active, changed, local_names):
 
 
 class ModVersionChanges:
-    def __init__(self, profile, api):
+    def __init__(self, profile, api, manifest_cache=None):
         self.profile, self.api = profile, api
+        self.manifest_cache = manifest_cache
         self.history = profile.directory / ".launcher-mod-version-history"
         self.marker = self.history / "latest.json"
 
@@ -78,35 +96,168 @@ class ModVersionChanges:
         entry = self._installed(project)
         versions = sorted(self.api.project_versions(self.profile, project),
                           key=lambda item: item["date_published"], reverse=True)
-        return {"current": entry["version"], "currentId": entry["version_id"], "title": entry["title"],
-                "versions": [{"id": item["id"], "version": item["version_number"],
+        return {"current": display_mod_version(entry["version"], self.profile), "currentId": entry["version_id"], "title": entry["title"],
+                "versions": [{"id": item["id"], "version": display_mod_version(item["version_number"], self.profile),
                               "channel": item.get("version_type"), "date": item["date_published"][:10],
                               "notes": (item.get("changelog") or "")[:8000]}
-                             for item in versions if any(file["filename"].lower().endswith(".jar")
-                                                         for file in item["files"])]}
+                             for item in versions if has_jar(item)]}
+
+    def updates(self, progress, *, catalog=None):
+        profile, api = self.profile, self.api
+        installed = {key: item for key, item in api.installed(profile).items() if item.get("version_id")}
+        known_files = {item["filename"].casefold() for item in installed.values()}
+        local = sum(name.removesuffix(".disabled").casefold() not in known_files
+                    for name, _, _ in api.list_files(profile, installed=installed))
+
+        def find(pair):
+            project, entry = pair
+            try:
+                versions = api.project_versions(profile, project, changelog=False)
+            except LauncherError as exc:
+                if isinstance(exc.__cause__, HTTPError) and exc.__cause__.code == 404:
+                    return None, entry["title"], []
+                raise
+            current = next((item for item in versions if item["id"] == entry["version_id"]), None)
+            try:
+                since = published(current or entry)
+            except (KeyError, TypeError, ValueError):
+                return None, entry["title"], versions
+            newer = sorted((item for item in versions if item.get("version_type") == "release" and has_jar(item)
+                            and published(item) > since), key=published, reverse=True)
+            if not newer:
+                return None, None, versions
+            return {"project": project, "title": entry["title"], "current": display_mod_version(entry["version"], profile),
+                    "currentId": entry["version_id"],
+                    "enabled": not api.file_path(profile, entry["filename"]).name.endswith(".disabled"),
+                    "choices": [{"id": item["id"], "version": display_mod_version(item["version_number"], profile),
+                                 "date": item["date_published"][:10]}
+                                for item in newer]}, None, versions
+
+        rows, unavailable = [], []
+        items = iter(sorted(installed.items(), key=lambda pair: pair[1]["title"].casefold()))
+        done = 0
+        progress(done, len(installed))
+        if installed:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                while batch := list(islice(items, 4)):
+                    checkpoint()
+                    jobs = [pool.submit(copy_context().run, find, pair) for pair in batch]
+                    for job in jobs:
+                        row, missing, versions = job.result()
+                        if catalog is not None:
+                            catalog.update((item["id"], item) for item in versions)
+                        if row:
+                            rows.append(row)
+                        if missing:
+                            unavailable.append(missing)
+                        done += 1
+                        progress(done, len(installed))
+        return {"updates": rows, "unavailable": unavailable, "local": local, "checked": done}
 
     def plan(self, project, version):
+        return self._plan({project: version}, stable_only=False)
+
+    def plan_updates(self, selected, expected, *, catalog=None):
+        return self._plan(selected, expected=expected, stable_only=True, catalog=catalog)
+
+    @staticmethod
+    def _pins(entry, catalog):
+        result = dict(entry.get("required_versions", {}))
+        raw = (catalog or {}).get(entry.get("version_id"), {})
+        for rule in raw.get("dependencies", []):
+            if rule.get("dependency_type") == "required" and rule.get("version_id"):
+                exact = rule["version_id"]
+                project = rule.get("project_id") or catalog.get(exact, {}).get("project_id")
+                if project:
+                    result[project] = exact
+        return result
+
+    def _check_pins(self, mods, active, selected, catalog, *, check_all, checks):
+        for key in mods:
+            if key not in active:
+                continue
+            checkpoint()
+            entry = mods[key]
+            for project, wanted in self._pins(entry, catalog).items():
+                if (project in active and project != key and (check_all or project in selected or key in selected)
+                        and wanted != mods[project].get("version_id")
+                        and not checks.allows(entry | {"project_id": key}, project, wanted, mods[project])):
+                    raise self.api.version_conflict(project, wanted, mods[project], entry, catalog, profile=self.profile)
+
+    def check_installed(self, catalog):
+        installed = self.api.installed(self.profile)
+        active = {key for key, entry in installed.items()
+                  if not self.api.file_path(self.profile, entry["filename"]).name.endswith(".disabled")}
+        checks = self.api.dependency_checks(self.profile, catalog, self.manifest_cache)
+        self._check_pins(installed, active, (), catalog, check_all=True, checks=checks)
+        return sorted(checks.accepted)
+
+    def suggest(self, conflict, options, catalog):
+        project, wanted = conflict.project, conflict.version_id
+        entry = self.api.installed(self.profile).get(project)
+        if not entry:
+            return None, ""
+        title, current_id = entry["title"], entry.get("version_id")
+        current_version = display_mod_version(entry["version"], self.profile)
+        enabled = not self.api.file_path(self.profile, entry["filename"]).name.endswith(".disabled")
+        if current_id == wanted:
+            return {"project": project, "version": wanted, "keep": True,
+                    "label": f"Оставить {title} {current_version}"}, ""
+        exact = conflict.exact
+        if not exact:
+            return None, "Не удалось получить эту версию из каталога. Попробуй другую версию мода, которому она нужна."
+        if not self.api.is_compatible(self.profile, exact) or not has_jar(exact):
+            return None, f"У нужной версии нет подходящего файла для {self.profile.edition}. Выбери другую версию мода, которому она нужна."
+        if exact.get("version_type") != "release":
+            return None, "Нужная версия тестовая. Её можно выбрать через «Сменить версию» с включённым показом тестовых версий."
+        if not enabled:
+            return None, f"«{title}» отключён. Включи его во вкладке «Контент» или измени выбор версий."
+        proposed = display_mod_version(exact["version_number"], self.profile)
+        row = options.setdefault(project, {"project": project, "title": title, "current": current_version,
+                                           "currentId": current_id, "enabled": enabled, "choices": []})
+        if not any(choice["id"] == wanted for choice in row["choices"]):
+            row["choices"].append({"id": wanted, "version": proposed, "date": exact["date_published"][:10],
+                                   "required": True})
+        return {"project": project, "version": wanted, "keep": False, "row": row,
+                "label": f"Выбрать {title} {proposed}"}, ""
+
+    def _plan(self, selected, *, stable_only, expected=None, catalog=None):
         profile, api = self.profile, self.api
-        current = self._installed(project)
-        if not isinstance(version, str) or not re.fullmatch(r"[A-Za-z0-9]{1,64}", version) or version == current["version_id"]:
-            raise LauncherError("Выбери другую версию мода.")
-        enabled = not api.file_path(profile, current["filename"]).name.endswith(".disabled")
+        installed = api.installed(profile)
+        if not selected:
+            raise LauncherError("Отметь хотя бы один мод.")
+        roots, enabled_roots, prior = [], set(), {}
+        for project, version in selected.items():
+            current = installed.get(project)
+            if not current or not current.get("version_id") or expected is not None and current["version_id"] != expected[project]:
+                raise LauncherError("Список установленных версий изменился. Проверь обновления ещё раз.")
+            if not version_id(version) or version == current["version_id"]:
+                raise LauncherError("Выбери другую версию мода.")
+            path = api.file_path(profile, current["filename"])
+            if not matches_receipt(path, current):
+                raise LauncherError(f"Файл «{current['title']}» не совпадает с зарегистрированной версией. Запусти «Обновить всё», чтобы распознать его заново.")
+            prior[project] = jar_name(path.name)
+            if not path.name.endswith(".disabled"):
+                enabled_roots.add(project)
+            roots.append({"project_id": project, "version_id": version,
+                          "title": current["title"], "icon_url": current.get("icon_url")})
         data = inventory(profile.mods_dir)
         ensure_plain(profile.mods_receipt)
         receipt = read_json(profile.mods_receipt, {})
-        resolved, files = api.plan_install(profile, {"project_id": project, "version_id": version,
-                                                    "title": current["title"], "icon_url": current.get("icon_url")},
-                                           replace_existing=True)
-        switches = []
-        if enabled:
-            switches, (resolved, files) = api.plan_enable(profile, [project], resolved=resolved, files=files,
-                                                          replacing=project)
-        installed = api.installed(profile)
+        checks = api.dependency_checks(profile, catalog, self.manifest_cache)
+        resolved, files = api.plan_projects(profile, roots, replacing=selected, stable_only=stable_only, catalog=catalog, checks=checks)
+        switches, active_dependencies = [], set()
+        if enabled_roots:
+            switches, (resolved, files) = api.plan_enable(profile, (key for key in selected if key in enabled_roots),
+                resolved=resolved, files=files, replacing=selected, visited=active_dependencies, stable_only=stable_only,
+                catalog=catalog, checks=checks)
+        for key in selected:
+            if key in active_dependencies and key not in enabled_roots:
+                raise LauncherError(f"Включённому моду нужен отключённый «{installed[key]['title']}». Включи его или измени выбор обновлений.")
         switches = [(src.name, dst.name) for src, dst in switches]
-        downloads = {key: jar_name(item["filename"] + ("" if enabled else ".disabled"))
+        downloads = {key: jar_name(item["filename"] + ("" if key in active_dependencies else ".disabled"))
                      for key, item in resolved.items()}
-        prior = api.file_path(profile, current["filename"]).name
-        removed = [jar_name(prior), *(jar_name(src) for src, _ in switches)]
+        removed = [*prior.values(), *(jar_name(src) for src, _ in switches)]
         added = list(downloads.values()) + [jar_name(dst) for _, dst in switches]
         occupied = {name.removesuffix(".disabled").casefold() for name in data if name not in removed}
         for name in added:
@@ -117,18 +268,20 @@ class ModVersionChanges:
         final_mods = installed | resolved
         changed = set(resolved) | {key for key, mod in installed.items()
                                    if mod["filename"] in {dst for _, dst in switches}}
-        active = {key for key, mod in installed.items() if mod["filename"] in data and key != project}
-        if enabled:
-            active |= changed
-            for key, entry in final_mods.items():
-                wanted = entry.get("required_versions", {}).get(project)
-                if key != project and key in active and wanted and wanted != version:
-                    raise LauncherError(f"Моду «{entry['title']}» нужна другая версия «{current['title']}».")
-            check_conflicts(final_mods, active, changed,
-                            [name for name in data if name not in removed and not name.endswith(".disabled")] + added)
-        return {"title": current["title"], "old": current["version"], "new": resolved[project]["version"],
-                "enabled": enabled, "dependencies": [f"{item['title']} · {item['version']}"
-                    for key, item in resolved.items() if key != project],
+        active = {key for key, mod in installed.items() if mod["filename"] in data and key not in selected} | active_dependencies
+        self._check_pins(final_mods, active, selected, catalog, check_all=stable_only, checks=checks)
+        check_conflicts(final_mods, active, changed,
+                        [name for name in data if name not in removed and not name.endswith(".disabled")]
+                        + [name for name in added if not name.endswith(".disabled")])
+        checks.validates_local_changes(data, installed, removed, switches,
+                                       {name: files[key] for key, name in downloads.items()})
+        versions = [{"title": installed[key]["title"], "old": display_mod_version(installed[key]["version"], profile),
+                     "new": display_mod_version(resolved[key]["version"], profile),
+                     "enabled": key in enabled_roots} for key in selected]
+        extras = [{"name": f"{item['title']} · {display_mod_version(item['version'], profile)}", "enabled": key in active_dependencies}
+                  for key, item in resolved.items() if key not in selected]
+        return {**versions[0], "versions": versions, "extras": extras, "fabric_checks": sorted(checks.accepted | checks.notices),
+                "dependencies": [item["name"] for item in extras],
                 "switches": switches, "downloads": downloads, "files": files,
                 "removed": removed, "added": added, "inventory": data,
                 "before": receipt, "after": receipt | resolved}
@@ -157,13 +310,20 @@ class ModVersionChanges:
         try:
             record = self._read_marker()
             if record and self._bucket(record).is_dir():
-                return {name: str(record[name]) for name in ("title", "old", "new")}
+                info = {"title": str(record["title"]), "old": display_mod_version(record["old"], self.profile),
+                        "new": display_mod_version(record["new"], self.profile)}
+                if record.get("versions"):
+                    info["versions"] = [{**item, "old": display_mod_version(item["old"], self.profile),
+                                         "new": display_mod_version(item["new"], self.profile)} for item in record["versions"]]
+                return info
         except (OSError, ValueError, KeyError, LauncherError):
             pass
         return None
 
-    def apply(self, plan, status):
+    def apply(self, plan, status, progress=None):
         directory = self.profile.mods_dir
+        if not self._state_matches(plan["before"], plan["inventory"]):
+            raise LauncherError("Файлы сборки изменились. Проверь версии ещё раз.")
         old_record = self._read_marker()
         old_bucket = self._bucket(old_record) if old_record else None
         key = uuid4().hex
@@ -174,14 +334,16 @@ class ModVersionChanges:
         try:
             with tempfile.TemporaryDirectory(prefix="mod-download-", dir=self.profile.directory, ignore_cleanup_errors=True) as tmp:
                 stage = Path(tmp)
-                for project, name in plan["downloads"].items():
+                for index, (project, name) in enumerate(plan["downloads"].items(), 1):
                     status(f"Скачиваю {name.removesuffix('.disabled')}…")
                     self.api.download(plan["files"][project], stage / name)
+                    if progress:
+                        progress(index)
                 if not self._state_matches(plan["before"], plan["inventory"]):
-                    raise LauncherError("Файлы сборки изменились. Проверь версию ещё раз.")
+                    raise LauncherError("Файлы сборки изменились. Проверь версии ещё раз.")
                 finish_operation()
-                status("Применяю новую версию мода…")
-                record = {field: plan[field] for field in ("title", "old", "new", "removed", "added", "before", "after")}
+                status("Применяю изменения в сборке…")
+                record = {field: plan[field] for field in ("title", "old", "new", "versions", "removed", "added", "before", "after")}
                 record["key"] = key
                 try:
                     for name in plan["removed"]:
@@ -228,13 +390,19 @@ class ModVersionChanges:
         directory = self.profile.mods_dir
         backup = self._bucket(record)
         removed, added = [jar_name(name) for name in record["removed"]], [jar_name(name) for name in record["added"]]
-        if not self._state_matches(record["after"], record["state"]):
+        ensure_plain(self.profile.mods_receipt)
+        current = read_json(self.profile.mods_receipt, {})
+        before, after = record["before"], record["after"]
+        changed = {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
+        if inventory(directory) != record["state"] or any(current.get(key) != after.get(key) for key in changed):
             raise LauncherError("Список или файлы модов изменились после обновления. Откат не будет их перезаписывать.")
+        restored = {key: entry for key, entry in current.items() if key not in changed}
+        restored.update((key, before[key]) for key in changed if key in before)
         for name in removed:
             ensure_plain(backup / name)
             if not (backup / name).is_file():
                 raise LauncherError("В снимке не хватает исходного файла мода.")
-        status("Возвращаю прежнюю версию мода…")
+        status("Возвращаю прежние версии модов…")
         with tempfile.TemporaryDirectory(prefix="mod-remove-", dir=self.profile.directory, ignore_cleanup_errors=True) as tmp:
             finish_operation()
             operations = []
@@ -243,10 +411,10 @@ class ModVersionChanges:
                     self._move(directory / name, Path(tmp) / name, operations)
                 for name in removed:
                     self._move(backup / name, directory / name, operations)
-                write_json(self.profile.mods_receipt, record["before"])
+                write_json(self.profile.mods_receipt, restored)
                 self.marker.unlink()
             except Exception:
                 self._reverse(operations)
-                write_json(self.profile.mods_receipt, record["after"])
+                write_json(self.profile.mods_receipt, current)
                 raise
         shutil.rmtree(backup, ignore_errors=True)

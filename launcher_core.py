@@ -41,6 +41,41 @@ class LauncherError(Exception):
     pass
 
 
+def display_mod_version(value, profile):
+    """Hide repeated Minecraft/loader tags without rewriting the actual catalog version."""
+    text = str(value)
+    game = re.escape(profile.version)
+    loader = re.escape(profile.loader)
+    number = re.sub(rf"^mc{game}[-+_]", "", text, flags=re.I)
+    if not re.match(r"^v?[0-9]", number):
+        return text
+    number = re.sub(rf"\+(?:mc)?{game}(?:[-_]{loader})?$", "", number, flags=re.I)
+    return re.sub(rf"[-_]{loader}$", "", number, flags=re.I)
+
+
+class ModVersionConflict(LauncherError):
+    def __init__(self, project, version_id, found, exact=None, dependent=None, profile=None):
+        self.project, self.version_id, self.exact = project, version_id, exact
+        needed = (exact or {}).get("version_number")
+        present = found["version"]
+        host_version = dependent["version"] if dependent else None
+        if profile:
+            needed = display_mod_version(needed, profile) if needed else None
+            present = display_mod_version(present, profile)
+            host_version = display_mod_version(host_version, profile) if host_version else None
+        requirement = f"версия {needed}" if needed else f"версия с ID {version_id}"
+        if needed == present:
+            requirement += f" (ID {version_id})"
+            needed += f" (ID {version_id})"
+            if found.get("version_id"):
+                present += f" (ID {found['version_id']})"
+        self.details = {"dependent": dependent["title"], "dependentVersion": host_version,
+                        "dependency": found["title"], "required": needed or f"ID {version_id}", "selected": present} if dependent else None
+        owner = (f"Для мода «{dependent['title']}», версия {host_version}, каталог закрепляет «{found['title']}» — {requirement}."
+                 if dependent else f"Для «{found['title']}» в каталоге закреплена {requirement}.")
+        super().__init__(f"{owner} В выбранном наборе — {present}.")
+
+
 def safe_filename(name: str) -> str:
     if (not name or name.endswith((".", " ")) or SPECIAL_FILENAMES.search(name)
             or RESERVED_FILENAMES.match(name)):
@@ -456,51 +491,114 @@ class Modrinth:
                 files.append((path.name, item.get("title", name), item.get("version", "Версия не определена")))
         return files
 
-    def plan_install(self, profile: Profile, hit: dict, *, replace_existing=False):
+    def dependency_checks(self, profile, catalog=None, cache=None):
+        from fabric_compat import FabricChecks
+
+        return FabricChecks(profile, self, catalog, cache)
+
+    def plan_install(self, profile: Profile, hit: dict, *, replace_existing=False, checks=None):
+        replacing = (hit["project_id"],) if replace_existing else ()
+        return self.plan_projects(profile, [hit], replacing=replacing, checks=checks)
+
+    @staticmethod
+    def version_data(version_id):
+        return fetch_json(f"{MODRINTH_API}/version/{quote(version_id, safe='')}")
+
+    @staticmethod
+    def versions_by_hash(digests):
+        with get_url(f"{MODRINTH_API}/version_files", timeout=8,
+                     json_body={"hashes": digests, "algorithm": "sha512"}) as response:
+            data = json.load(response)
+        checkpoint()
+        if not isinstance(data, dict):
+            raise LauncherError("Каталог вернул некорректный список версий.")
+        return data
+
+    def read_version(self, version_id, catalog=None):
+        if catalog is not None and version_id in catalog:
+            return catalog[version_id]
+        version = self.version_data(version_id)
+        if catalog is not None and version.get("id") == version_id:
+            catalog[version_id] = version
+        return version
+
+    def version_conflict(self, project, version_id, found, dependent=None, catalog=None, *, profile=None):
+        try:
+            exact = self.read_version(version_id, catalog)
+            if exact.get("id") != version_id or exact.get("project_id") != project:
+                exact = None
+        except (LauncherError, OSError, ValueError, HTTPError):
+            exact = None
+        return ModVersionConflict(project, version_id, found, exact, dependent, profile)
+
+    def plan_projects(self, profile, hits, *, replacing=(), known=None, stable_only=False, catalog=None, checks=None):
         self.require_loader(profile)
+        checks = checks or self.dependency_checks(profile, catalog)
         installed = self.installed(profile)
-        main_id = hit["project_id"]
-        if replace_existing:
-            installed.pop(main_id, None)
-        elif main_id in installed:
-            return {}, {}
+        for project in replacing:
+            installed.pop(project, None)
+        installed.update(known or {})
+        roots = {hit["project_id"]: hit for hit in hits if hit["project_id"] not in installed}
         files = {}
         resolved = {}
-        titles = {main_id: hit["title"]}
 
-        def resolve(project_id: str | None, version_id: str | None = None) -> str:
+        def selected_version(root):
+            selected = self.read_version(root["version_id"], catalog)
+            return {"title": root["title"], "version": selected.get("version_number") or root["version_id"],
+                    "version_id": root["version_id"]}
+
+        def resolve(project_id: str | None, version_id: str | None = None, dependent=None) -> str:
             checkpoint()
+            root = roots.get(project_id, {})
+            selected = root.get("version_id")
+            if selected and version_id and selected != version_id:
+                candidate = selected_version(root)
+                if not checks.allows(dependent, project_id, version_id, candidate):
+                    raise self.version_conflict(project_id, version_id, candidate, dependent, catalog, profile=profile)
+            version_id = selected or version_id
             existing = (installed.get(project_id) or resolved.get(project_id)) if project_id else None
-            if existing and (not version_id or existing["version_id"] == version_id):
+            if existing:
+                if version_id and existing["version_id"] != version_id and not checks.allows(dependent, project_id, version_id, existing):
+                    raise self.version_conflict(project_id, version_id, existing, dependent, catalog, profile=profile)
                 return project_id
             if version_id:
-                version = fetch_json(f"{MODRINTH_API}/version/{quote(version_id, safe='')}")
+                version = self.read_version(version_id, catalog)
                 if version.get("id") != version_id or (project_id is not None and version.get("project_id") != project_id):
                     raise LauncherError("Запрошенная версия не принадлежит этому проекту.")
             else:
-                version = self.compatible_version(profile, project_id)
+                filters = {"accept": lambda item: item.get("version_type") == "release"} if stable_only else {}
+                version = self.compatible_version(profile, project_id, **filters)
             if not self.is_compatible(profile, version):
                 raise LauncherError(f"Зависимость {version['name']} несовместима с этим профилем.")
             project_id = version["project_id"]
             existing = installed.get(project_id) or resolved.get(project_id)
             if existing:
-                if version_id and existing["version_id"] != version_id:
-                    raise LauncherError(f"Требуется другая версия зависимости: {existing['title']}.")
+                if version_id and existing["version_id"] != version_id and not checks.allows(dependent, project_id, version_id, existing):
+                    raise self.version_conflict(project_id, version_id, existing, dependent, catalog, profile=profile)
                 return project_id
+            root = roots.get(project_id, {})
+            if root.get("version_id") and root["version_id"] != version["id"]:
+                candidate = selected_version(root)
+                if not checks.allows(dependent, project_id, version["id"], candidate):
+                    raise self.version_conflict(project_id, version["id"], candidate, dependent, catalog, profile=profile)
+                return resolve(project_id, root["version_id"], dependent)
+            if stable_only and version.get("version_type") != "release":
+                raise LauncherError(f"Для «{root.get('title') or version['name']}» нужна тестовая версия. Проверь её через «Сменить версию».")
             jars = [file for file in version["files"] if file["filename"].lower().endswith(".jar")]
             if not jars:
                 raise LauncherError(f"У версии {version['name']} нет JAR-файла.")
             file = next((file for file in jars if file["primary"]), jars[0])
             files[project_id] = file
             mod = {
-                "title": titles.get(project_id) or version["name"],
+                "title": root.get("title") or version["name"],
                 "filename": safe_filename(file["filename"]),
                 "version": version["version_number"], "version_id": version["id"], "requires": [],
                 "required_versions": {}, "incompatible": [
                     {key: dep[key] for key in ("project_id", "version_id", "file_name") if dep.get(key)}
                     for dep in version.get("dependencies", []) if dep.get("dependency_type") == "incompatible"
                 ],
-                "icon_url": hit.get("icon_url") if project_id == main_id else None,
+                "icon_url": root.get("icon_url"), "sha512": file.get("hashes", {}).get("sha512"),
+                "date_published": version.get("date_published"),
             }
             resolved[project_id] = mod
             for dependency in version.get("dependencies", []):
@@ -508,13 +606,14 @@ class Modrinth:
                     dep_project, dep_version = dependency.get("project_id"), dependency.get("version_id")
                     if not dep_project and not dep_version:
                         raise LauncherError(f"У мода есть внешняя зависимость: {dependency.get('file_name') or 'подробности в описании мода'}.")
-                    project = resolve(dep_project, dep_version)
+                    project = resolve(dep_project, dep_version, mod | {"project_id": project_id})
                     mod["requires"].append(project)
                     if dep_version:
                         mod["required_versions"][project] = dep_version
             return project_id
 
-        resolve(main_id, hit.get("version_id"))
+        for project_id, hit in roots.items():
+            resolve(project_id, hit.get("version_id"))
         return resolved, files
 
     def install(self, profile: Profile, hit: dict, status, *, plan=None) -> int:
@@ -573,21 +672,24 @@ class Modrinth:
                 raise
         return len(resolved)
 
-    def plan_enable(self, profile, projects, *, resolved=None, files=None, replacing=None):
+    def plan_enable(self, profile, projects, *, resolved=None, files=None, replacing=(), visited=None, stable_only=False,
+                    catalog=None, checks=None):
+        checks = checks or self.dependency_checks(profile, catalog)
         installed = self.installed(profile)
-        if replacing is not None:
-            installed.pop(replacing, None)
+        for project in replacing:
+            installed.pop(project, None)
         resolved = dict(resolved or {})
         files = dict(files or {})
-        seen = set()
+        seen = set() if visited is None else visited
         changes = []
 
-        def follow(project, version_id=None):
+        def follow(project, version_id=None, dependent=None):
             checkpoint()
             entry = installed.get(project) or resolved.get(project)
             if entry is None:
-                new, downloads = self.plan_install(
-                    profile, {"title": project, "project_id": project, "version_id": version_id},
+                new, downloads = self.plan_projects(
+                    profile, [{"title": project, "project_id": project, "version_id": version_id}],
+                    replacing=replacing, known=resolved, stable_only=stable_only, catalog=catalog, checks=checks,
                 )
                 for key, item in new.items():
                     if key in resolved and resolved[key]["version_id"] != item["version_id"]:
@@ -595,8 +697,8 @@ class Modrinth:
                 resolved.update(new)
                 files.update(downloads)
                 entry = resolved[project]
-            if version_id and entry["version_id"] != version_id:
-                raise LauncherError(f"Требуется другая версия зависимости: {entry['title']}.")
+            if version_id and entry["version_id"] != version_id and not checks.allows(dependent, project, version_id, entry):
+                raise self.version_conflict(project, version_id, entry, dependent, catalog, profile=profile)
             if project in seen:
                 return
             seen.add(project)
@@ -605,7 +707,7 @@ class Modrinth:
                 if path.name.endswith(".disabled"):
                     changes.append((path, path.with_suffix("")))
             for requirement in entry.get("requires", []):
-                follow(requirement, entry.get("required_versions", {}).get(requirement))
+                follow(requirement, entry.get("required_versions", {}).get(requirement), entry | {"project_id": project})
 
         for project in projects:
             follow(project)

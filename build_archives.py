@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from build_profiles import BuildStore, content_files, content_path
-from launcher_core import MODRINTH_API, LauncherError, Profile, get_url, safe_filename, write_json
+from launcher_core import MODRINTH_API, LauncherError, Modrinth, Profile, get_url, safe_filename, write_json
 from operation import checked_chunks, checkpoint, copy_stream, publish_output, stream_digest, zip_file
 
 
@@ -164,7 +164,10 @@ def download_pack_file(entry, destination):
 
 
 def record_modrinth_sources(profile, downloads):
-    verified = [entry["hashes"]["sha512"] for entry, path in downloads
+    from local_mods import read_mod
+    from mod_sources import catalog_record, recognized_file
+
+    verified = [entry["hashes"]["sha512"].lower() for entry, path in downloads
                 if path.parts[0] == "mods" and path.suffix.casefold() == ".jar"
                 and any(urlsplit(url).hostname == "cdn.modrinth.com" for url in entry["downloads"])]
     if not verified:
@@ -183,22 +186,25 @@ def record_modrinth_sources(profile, downloads):
                 hashes.update(result)
         except (OSError, ValueError, LauncherError):
             break
+    hashes = {digest: version for digest, version in hashes.items() if recognized_file(version, digest)}
     version_projects = {version["id"]: version["project_id"] for version in hashes.values()}
+    duplicates = set()
     for entry, path in downloads:
         checkpoint()
-        version = hashes.get(entry["hashes"]["sha512"])
-        if not version or path.parts[0] != "mods":
+        digest = entry["hashes"]["sha512"].lower()
+        version = hashes.get(digest)
+        if not version or path.parts[0] != "mods" or not Modrinth.is_compatible(profile, version):
             continue
         with (profile.directory / path).open("rb") as stream:
-            if stream_digest(stream, "sha512") != entry["hashes"]["sha512"].lower():
+            if stream_digest(stream, "sha512") != digest:
                 continue
-        receipt[version["project_id"]] = {
-            "title": version["name"], "filename": path.name, "version": version["version_number"],
-            "version_id": version["id"],
-            "requires": [dep.get("project_id") or version_projects.get(dep.get("version_id"))
-                         for dep in version.get("dependencies", []) if dep.get("dependency_type") == "required"
-                         and (dep.get("project_id") or version_projects.get(dep.get("version_id")))],
-        }
+        project = version["project_id"]
+        if project in duplicates or project in receipt:
+            receipt.pop(project, None)
+            duplicates.add(project)
+            continue
+        receipt[project] = catalog_record(version, path.name, digest, version_projects,
+                                          title=read_mod(profile.directory / path).title)
     if receipt:
         write_json(profile.mods_receipt, receipt)
 
