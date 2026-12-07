@@ -1,5 +1,6 @@
 import {closeSelect,mountSelects} from './overlays.js';
 import {AvatarView} from './avatar_view.js';
+import {renderRichText,summaryText} from './rich_text.js';
 
 const $=(s,r=document)=>r.querySelector(s), main=$('#main'), rail=$('#rail'), side=$('#side'), dialog=$('#dialog'), menu=$('#context-menu');
 const updateDialog=$('#update-dialog');
@@ -235,7 +236,9 @@ async function catalogLoad(reset=true){
  try {
   const d=await rpc('search',{identifier:p.id,query:c.query.trim(),offset:c.offset,sort:c.query.trim()&&c.sort==='downloads'?'relevance':c.sort,request});
   if(serial!==c.serial||s.target!==p.id) return;
-  for(const hit of d.hits) if(!c.seen.has(hit.project_id)){c.seen.add(hit.project_id);c.hits.push(hit);}
+   for(const hit of d.hits) if(!c.seen.has(hit.project_id)){
+    c.seen.add(hit.project_id);c.hits.push({...hit,description:summaryText(hit.description)});
+   }
   c.offset+=d.hits.length;c.total=d.hits.length?d.total_hits:c.offset;c.installed=new Set(d.installed);
  }catch(err){if(serial===c.serial&&!err.cancelled)c.error=err.message;}
  finally{if(serial===c.serial){c.loading=false;c.request=null;paintCatalog(oldInstalled);}}
@@ -781,7 +784,7 @@ async function switchModVersion(project){
  if(!versions.length){modal(d.title,'<p class="modal-lead">Других совместимых версий пока нет.</p>',{icon:'refresh',eyebrow:profile.name});return;}
  modal('Сменить версию мода',`<div class="mod-picker-identity"><h3>${esc(d.title)}</h3><p class="muted">Установленная версия <strong>${esc(d.current)}</strong></p></div>
   <div id="mod-version-picker"></div>${checkbox('mod-version-tests','Показывать тестовые версии')}
-  <p id="mod-version-notes" class="mod-version-notes muted"></p>`,{
+   <div id="mod-version-notes" class="mod-version-notes rich-copy muted"></div>`,{
    icon:'refresh',eyebrow:`${profile.name} · ${profile.edition}`,label:'Проверить изменения',inlineErrors:true,
    submit:async()=>{
     const version=val('mod-version');
@@ -796,7 +799,8 @@ async function switchModVersion(project){
  const picker=$('#mod-version-picker'),tests=$('#mod-version-tests'),notes=$('#mod-version-notes');
  const updateNotes=()=>{
   const choice=versions.find(v=>v.id===val('mod-version'));
-  notes.textContent=choice?(choice.notes||'Автор не добавил описание изменений.'):'Нет других стабильных версий. Можно показать тестовые.';
+   if(choice?.notes) showModText(notes,choice.notes,project);
+   else notes.textContent=choice?'Автор не добавил описание изменений.':'Нет других стабильных версий. Можно показать тестовые.';
   delete dialog.dataset.operationResult;paintCancel();
  };
  const draw=()=>{
@@ -883,7 +887,7 @@ async function bulkModUpdates(identifier){
     <div class="mod-update-identity">${checkbox('mod-update-'+i,row.title,choices[i].selected)}
     <small class="muted">Установлена версия ${esc(row.current)}${row.enabled?'':' · мод отключён'}</small></div>
     ${field('Версия для установки',select('bulk-version-'+i,row.choices.map(v=>[v.id,`${v.version}${v.required?' · По требованию мода':v.date?' · '+v.date:''}`]),choices[i].id,'Версия для '+row.title))}
-    <details name="mod-changelog" class="mod-update-notes"><summary>Что изменилось</summary><p class="mod-version-notes muted"></p></details>
+    <details name="mod-changelog" class="mod-update-notes"><summary>Что изменилось</summary><div class="mod-version-notes rich-copy muted"></div></details>
    </article>`).join('');
   const intro=rows.length?'Можно снять галочки или выбрать другие версии. Подходящую версию зависимости лаунчер предложит отдельно.':
    !data.checked?'В этой сборке нет модов, связанных с каталогом.':data.unavailable.length===data.checked?
@@ -912,12 +916,18 @@ async function bulkModUpdates(identifier){
    delete dialog.dataset.operationResult;paintCancel();
   }
   async function notes(card,i){
-   const details=$('details',card),slot=$('p',details),version=choices[i].id, row=rows[i];
+    const details=$('.mod-update-notes',card),slot=$('.mod-version-notes',details),version=choices[i].id, row=rows[i];
    if(!details.open)return;
    if(!cache.has(version))cache.set(version,rpc('mod_update_notes',{identifier,scan,project:row.project,version})
     .catch(error=>{cache.delete(version);throw error;}));
    slot.textContent='Загружаю список изменений…';
-   try{const copy=await cache.get(version);if(slot.isConnected&&choices[i].id===version)slot.textContent=copy||'Автор не добавил описание изменений.';}
+    try{
+     const copy=await cache.get(version);
+     if(slot.isConnected&&choices[i].id===version&&details.open){
+      if(copy)showModText(slot,copy,row.project);
+      else slot.textContent='Автор не добавил описание изменений.';
+     }
+    }
    catch(error){if(slot.isConnected&&choices[i].id===version)slot.textContent=error.message;}
   }
   all.addEventListener('change',()=>{
@@ -926,7 +936,7 @@ async function bulkModUpdates(identifier){
   for(const [i,card] of [...group.children].entries()){
    $('#mod-update-'+i,card).addEventListener('change',e=>{choices[i].selected=e.target.checked;selection();});
    $('#bulk-version-'+i,card).addEventListener('change',e=>{choices[i].id=e.target.value;selection();notes(card,i);});
-   $('details',card).addEventListener('toggle',()=>notes(card,i));
+   $('.mod-update-notes',card).addEventListener('toggle',e=>{if(e.target===e.currentTarget)notes(card,i);});
   }
   selection();
  }
@@ -971,16 +981,21 @@ async function create(modded=false){
  snapshots.addEventListener('change',updateVersions);
  updateVersions();
 }
+function showModText(element,source,projectKey){
+ renderRichText(element,source,{
+  base:`https://modrinth.com/mod/${encodeURIComponent(projectKey)}`,
+  openLink:url=>rpc('open_catalog_link',{url}).catch(reportError),
+ });
+}
 async function project(key){
  const x=await rpc('project',{project:key}),pics=(x.gallery||[]).map(p=>media(p.url)).filter(Boolean);
- const description=(x.body&&x.body!==x.description)?x.body.split(/\n\s*\n/).map(block=>{
-  const clean=block.trim().replace(/!?\[([^\]]*)\]\([^)]*\)/g,'$1');
-  if(!clean)return '';
-  return /^#{1,6}\s/.test(clean)?`<h3>${esc(clean.replace(/^#{1,6}\s+/,''))}</h3>`:`<p>${esc(clean)}</p>`;
- }).join(''):'';
- modal(x.title,`<p class="modal-lead">${esc(x.description)}</p>${description?`<div class="project-copy">${description}</div>`:''}
+ const description=typeof x.description==='string'?x.description.trim():'',summary=summaryText(description);
+ const body=(typeof x.body==='string'&&x.body.trim())||(/<[a-z]/i.test(description)?description:'');
+ const lead=summary&&body!==description?`<p class="modal-lead">${esc(summary)}</p>`:'';
+ modal(x.title,`${lead}${body?'<div class="project-copy rich-copy"></div>':''}
  ${pics.length?`<div class="gallery">${pics.map(url=>`<img loading="lazy" decoding="async" alt="Скриншот проекта" src="${esc(url)}">`).join('')}</div>`:''}`,
  {wide:true,icon:'compass',eyebrow:'Карточка мода'});
+ if(body)showModText($('.project-copy',dialog),body,x.slug||key);
 }
 let menuAnchor=null,menuOffset=null;
 function closeMenu(restore=false){

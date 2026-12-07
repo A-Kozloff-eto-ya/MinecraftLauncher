@@ -10,13 +10,14 @@ import os
 import sys
 import threading
 import uuid
+import webbrowser
 from ctypes import Structure, byref, c_ulong, c_ulonglong, sizeof, windll
 from dataclasses import replace
 from functools import lru_cache
 from http.client import HTTPException
 from io import BytesIO
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from minecraft_launcher_lib.exceptions import ExternalProgramError, InvalidChecksum
 from PIL import Image, ImageOps
@@ -627,6 +628,17 @@ class Desktop:
         return self._job("Загружаю страницу мода…",
                          lambda: fetch_json(f"{MODRINTH_API}/project/{quote(project, safe='')}"),
                          cancellable=True, allow_running=True)
+
+    def _cmd_open_catalog_link(self, url):
+        if (not isinstance(url, str) or not 1 <= len(url) <= 4096 or "\\" in url or
+                any(ord(char) <= 32 or ord(char) == 127 for char in url)):
+            raise LauncherError("Не удалось открыть ссылку из описания.")
+        address = urlsplit(url)
+        if (address.scheme not in {"https", "http"} or not address.hostname or
+                address.username is not None or address.password is not None):
+            raise LauncherError("Ссылка из описания должна вести на веб-страницу.")
+        if not webbrowser.open(url, new=2):
+            raise LauncherError("Не удалось открыть браузер.")
 
     def _cmd_install(self, identifier, project, title):
         profile = self._profile(identifier)

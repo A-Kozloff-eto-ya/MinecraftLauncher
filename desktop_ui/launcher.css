@@ -554,8 +554,37 @@ dialog > form { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max
 #update-dialog [data-do=updateRelease] { padding-inline: 8px }
 #update-countdown { flex: 1 0 100%; text-align: right; font-size: 13px }
 .update-settings-status { margin-top: 6px; color: var(--muted); overflow-wrap: anywhere }
-.project-copy { display: grid; gap: var(--space-3); white-space: pre-line; font-size: 14px; color: var(--muted) }
-.project-copy h3 { color: var(--fg) }
+.project-copy { font-size: 14px; color: var(--muted) }
+.rich-copy { min-width: 0; white-space: normal; line-height: 1.55; overflow-wrap: anywhere }
+.rich-copy :is(p,ul,ol,dl,pre,blockquote,figure,details,hr,.rich-table) { margin: 0 0 .85em }
+.rich-copy :is(p,ul,ol,dl,pre,blockquote,figure,details,hr,.rich-table):last-child { margin-bottom: 0 }
+.rich-copy :is(h3,h4,h5,h6) { margin: 1em 0 .45em; color: var(--fg); font-weight: 700; line-height: 1.25 }
+.rich-copy :is(h3,h4,h5,h6):first-child { margin-top: 0 }
+.rich-copy h3 { font-size: 1.26em }
+.rich-copy h4 { font-size: 1.1em }
+.rich-copy :is(h5,h6) { font-size: 1em }
+.rich-copy :is(ul,ol) { padding-inline-start: 1.6em }
+.rich-copy li + li { margin-top: .2em }
+.rich-copy li > :is(ul,ol) { margin: .25em 0 0 }
+.rich-copy a { color: var(--green-text); text-underline-offset: .18em }
+.rich-copy a:hover { color: var(--green) }
+.rich-copy :is(code,kbd,pre,details) { border-radius: 6px; background: var(--base); color: var(--fg) }
+.rich-copy :is(code,kbd) { padding: .13em .35em }
+.rich-copy pre { padding: .7em .85em; overflow: auto; overflow-wrap: normal }
+.rich-copy pre code { padding: 0; white-space: pre }
+.rich-copy blockquote { padding: .4em .8em; border-inline-start: 3px solid var(--line) }
+.rich-copy hr { border: 0; border-top: 1px solid var(--line) }
+.rich-copy details { border: 1px solid var(--line); padding: .5em .75em }
+.rich-copy details > summary { cursor: pointer; font-weight: 650 }
+.rich-copy details[open] > summary { margin-bottom: .5em }
+.rich-copy img { max-width: 100%; height: auto; vertical-align: middle; border-radius: 6px }
+.rich-copy figure { text-align: center }
+.rich-copy figcaption { margin-top: .35em; font-size: .9em; color: var(--muted) }
+.rich-copy .rich-center { text-align: center }
+.rich-table { overflow-x: auto }
+.rich-table table { width: 100%; border-collapse: collapse }
+.rich-table :is(td,th) { padding: .35em .6em; border: 1px solid var(--line); text-align: start }
+.rich-table th { color: var(--fg); background: var(--base) }
 .styled-select { display: block; min-width: 0 }
 .select-trigger {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; min-height: var(--control-size);
