@@ -380,16 +380,30 @@ button.result-title:hover { color: var(--green-text) }
 .mod-update-summary li > span, .mod-update-notes, .mod-update-skipped { color: var(--muted); font-size: 13px }
 .mod-update-notes summary, .mod-update-skipped summary { width: fit-content; cursor: pointer }
 .mod-update-notes p, .mod-update-skipped p { margin-top: var(--space-2) }
-.bulk-preflight { flex: 1 0 100%; max-height: 135px; overflow: auto; display: grid; gap: 7px; color: var(--muted);
+.bulk-preflight { flex: 1 0 100%; display: grid; gap: 7px; color: var(--muted);
   border: 1px solid var(--line); border-radius: 9px; padding: 8px 11px; font-size: 13px; overflow-wrap: anywhere }
 .bulk-preflight[data-state=conflict] { border-color: #9c6838; background: #30271f; color: #efc99e }
 .bulk-preflight[data-state=ready] { color: var(--green-text) }
-.bulk-preflight > button { justify-self: start }
+.bulk-preflight-copy { display: grid; gap: 4px; max-height: min(112px, 20vh); overflow: auto; scrollbar-width: thin }
+.bulk-conflict-file code { color: var(--fg); font-size: .95em }
+.bulk-beta-note { color: #efc99e }
+.bulk-conflict-actions:empty { display: none }
+.bulk-conflict-actions { display: flex; flex-wrap: wrap; gap: 6px }
+.bulk-conflict-actions .btn { max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere }
 .bulk-conflict-columns { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); gap: 8px 18px }
 .bulk-conflict-columns > div, .mod-picker-identity { display: grid; gap: 3px }
 .bulk-conflict-columns > div > strong { color: var(--fg); font-size: 14px }
 .bulk-conflict-columns small { color: var(--muted) }
 .installed-result :is(button,input) { scroll-margin-top: 136px }
+.mod-conflict-jump {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-2); padding: 7px 10px; border: 1px solid #9c6838; border-radius: 10px; background: #30271f;
+}
+.mod-conflict-jump > div { min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere }
+.mod-conflict-jump small { color: #efc99e }
+.mod-conflict-jump strong { font-size: 13px }
+.installed-result[data-conflict-target] { border-color: #c49365; background: #30271f; outline: 1px solid #c49365 }
+.installed-result[data-conflict-target] :is(.result-title,small) { overflow-wrap: anywhere; white-space: normal }
 .tabs { display: flex; gap: var(--space-2); border-bottom: 1px solid var(--border); margin: 0 0 var(--space-4); overflow: auto }
 .tabs button { border-bottom: 2px solid transparent; padding: var(--space-3); color: var(--muted); font-weight: 650; white-space: nowrap }
 .tabs button[aria-current=true] { color: var(--green-text); border-color: var(--green) }

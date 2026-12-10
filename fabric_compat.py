@@ -10,7 +10,7 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 from build_profiles import is_link
-from launcher_core import LauncherError, display_mod_version
+from launcher_core import LauncherError, ModFileConflict, display_mod_version
 from operation import checkpoint
 
 MAX_MANIFEST = 256 * 1024
@@ -190,7 +190,7 @@ class FabricChecks:
                 self.cache[key] = self._read(path)
         return self.cache[key]
 
-    def validates_local_changes(self, existing, installed, removed, switches, downloads):
+    def validates_local_changes(self, existing, installed, removed, switches, downloads, *, projects=None):
         """Check hard rules on affected pairs involving a file not identified by the catalog.
 
         `downloads` maps final filenames to catalog file records. `switches` pairs old and
@@ -236,13 +236,13 @@ class FabricChecks:
                     manifests[name] = doc
                 else:
                     unreadable.add(name)
-            self._check_local_pairs(manifests, local, changed)
+            self._check_local_pairs(manifests, local, changed, paths, projects or {})
         if unreadable:
             items = ", ".join(sorted(unreadable)[:3])
             extra = f" и ещё {len(unreadable) - 3}" if len(unreadable) > 3 else ""
             self.notices.add(f"Не удалось прочитать правила Fabric для файлов: {items}{extra}.")
 
-    def _check_local_pairs(self, manifests, local, changed):
+    def _check_local_pairs(self, manifests, local, changed, paths, projects):
         by_id = defaultdict(list)
         for name, doc in manifests.items():
             by_id[doc["id"]].append(name)
@@ -254,11 +254,18 @@ class FabricChecks:
             label = manifests[name].get("name")
             return label.strip()[:120] if isinstance(label, str) and label.strip() else name
 
+        def conflict(message, *names):
+            return ModFileConflict(message, files=(paths[name] for name in names if name in local),
+                                   projects=(projects[name] for name in names if name in projects))
+
         for name, doc in manifests.items():
             checkpoint()
             for other in by_id[doc["id"]]:
                 if name != other and (name in local or other in local) and (name in changed or other in changed):
-                    raise LauncherError(f"Файлы «{name}» и «{other}» содержат один и тот же мод Fabric ({doc['id']}). Отключи или удали один из них.")
+                    raise conflict(
+                        f"Файлы «{name}» и «{other}» содержат один и тот же мод Fabric ({doc['id']}). Отключи или удали один из них.",
+                        name, other,
+                    )
             if overridden:
                 continue
             for field in ("depends", "breaks"):
@@ -273,7 +280,10 @@ class FabricChecks:
                             author = display_mod_version(doc["version"], self.profile)
                             version = display_mod_version(actual, self.profile)
                             action = "требует" if field == "depends" else "запрещает"
-                            raise LauncherError(f"«{title(name)}» ({author}) {action} «{title(other)}» версии {requirement}. Выбрана версия {version}.")
+                            raise conflict(
+                                f"«{title(name)}» ({author}) {action} «{title(other)}» версии {requirement}. Выбрана версия {version}.",
+                                name, other,
+                            )
                         if verdict is None:
                             self.notices.add(f"Не удалось сравнить версии по правилу Fabric между «{title(name)}» и «{title(other)}».")
 

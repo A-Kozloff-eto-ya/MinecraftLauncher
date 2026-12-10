@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from io import BytesIO
@@ -154,3 +155,25 @@ class FabricUpdateTest(unittest.TestCase):
         (self.profile.mods_dir / "from-friend.jar").write_bytes(jar(self.old))
         with self.assertRaisesRegex(LauncherError, "один и тот же мод Fabric"):
             ModVersionChanges(self.profile, self.api).plan("sodium", "sodiumNew")
+
+    @unittest.skipUnless(os.name == "nt", "The desktop launcher runs on Windows")
+    def test_preflight_returns_the_imported_file_and_only_the_update_to_skip(self):
+        from desktop import Desktop
+
+        filename = "Спутник — импорт.jar"
+        private = self.profile.mods_dir / filename
+        private.write_bytes(jar(manifest("custom", "1.0", name="Спутник", breaks={"sodium": ">=0.9.4-"})))
+        desktop = Desktop(self.profile.directory / "app")
+        desktop.api = self.api
+        desktop.profiles["fixture"] = self.profile
+        rows = {"sodium": {"currentId": "sodiumOld", "choices": [{"id": "sodiumNew"}]},
+                "iris": {"currentId": "irisOld", "choices": [{"id": "irisNew"}]}}
+        desktop.mod_update_scan = ("scan", "fixture", rows, self.catalog, {})
+        status = desktop._cmd_mod_updates_preflight("fixture", "scan", {"sodium": "sodiumNew", "iris": "irisNew"})
+        self.assertIn("Спутник", status["problem"])
+        self.assertEqual(status["targetFile"], filename)
+        self.assertEqual(status["keep"], {"project": "sodium", "title": "Sodium", "version": "0.9.3"})
+        self.assertIsNone(desktop._cmd_mod_updates_preflight("fixture", "scan", {"iris": "irisNew"})["problem"])
+        self.assertTrue(private.is_file())
+        self.assertTrue((self.profile.mods_dir / "old.jar").is_file())
+        self.assertFalse((self.profile.mods_dir / "new.jar").exists())

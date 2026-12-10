@@ -27,7 +27,7 @@ from avatar_preview import avatar_surfaces, project_avatar, sample_skin
 from build_archives import export_build, import_build, inspect_build
 from build_profiles import BuildStore
 from desktop_files import browse, destination, open_file, places, save_target
-from launcher_core import (Game, LOADERS, MODRINTH_API, LauncherError, ModVersionConflict, Modrinth,
+from launcher_core import (Game, LOADERS, MODRINTH_API, LauncherError, ModDependencyUnavailable, ModFileConflict, ModVersionConflict, Modrinth,
                            display_mod_version, fetch_json, read_json, write_json)
 from launcher_update import LauncherUpdater, RELEASES_URL, installation_running, installed_directory
 from local_mods import export_mods, import_preview, read_mod
@@ -176,6 +176,7 @@ class Desktop:
         self.pending = None
         self.pending_lock = threading.Lock()
         self.mod_update_scan = None
+        self.mod_test_offers = {}
 
     def invoke(self, action, args=None):
         """The bridge exposes launcher commands only, not filesystem or process primitives."""
@@ -736,6 +737,7 @@ class Desktop:
 
         def scan():
             self.mod_update_scan = None
+            self.mod_test_offers.clear()
 
             def progress(done, total):
                 self._max(total)
@@ -789,29 +791,93 @@ class Desktop:
             expected[project] = row["currentId"]
         return options, catalog, manifest_cache, {key: selected[key] for key in options if key in selected}, expected
 
-    def _cmd_mod_updates_preflight(self, identifier, scan, selected):
+    def _mod_test_permissions(self, scan, selected, test_dependencies):
+        if test_dependencies is None:
+            return frozenset()
+        if not isinstance(test_dependencies, list) or len(test_dependencies) > 100:
+            raise LauncherError("Некорректное разрешение на бета-версию.")
+        permitted = set()
+        for token in test_dependencies:
+            offer = self.mod_test_offers.get(token) if isinstance(token, str) else None
+            if not offer or offer[0] != scan or selected.get(offer[1]) != offer[2]:
+                raise LauncherError("Разрешение на бета-версию устарело. Проверь выбранные обновления ещё раз.")
+            permitted.add(offer[1:])
+        return frozenset(permitted)
+
+    def _cmd_mod_updates_preflight(self, identifier, scan, selected, test_dependencies=None):
         options, catalog, manifest_cache, ordered, expected = self._mod_update_selection(identifier, scan, selected)
+        permitted = self._mod_test_permissions(scan, ordered, test_dependencies)
         changes = ModVersionChanges(self._profile(identifier), self.api, manifest_cache)
+        betas = []
         try:
             if ordered:
-                checked = changes.plan_updates(ordered, expected, catalog=catalog)["fabric_checks"]
+                plan = changes.plan_updates(ordered, expected, catalog=catalog, test_dependencies=permitted)
+                checked = plan["fabric_checks"]
+                betas = [item["name"] for item in plan["extras"] if item["channel"] == "beta"]
             else:
                 checked = changes.check_installed(catalog)
+        except ModDependencyUnavailable as exc:
+            update = exc.update if exc.update and ordered.get(exc.update[0]) == exc.update[1] else None
+            owner = exc.dependent.get("project_id")
+            actions = self._mod_conflict_actions(changes.profile, ordered, (update[0],) if update else (owner,),
+                                                 show_projects=(owner, update[0]) if update else (owner,))
+            if exc.beta and update:
+                # The UI can authorize only a version actually offered for the current scan and update.
+                offer = (scan, *update, exc.project, exc.beta["id"])
+                token = next((token for token, value in self.mod_test_offers.items() if value == offer), None)
+                if token is None:
+                    token = uuid.uuid4().hex
+                    self.mod_test_offers[token] = offer
+                actions["beta"] = {"token": token, "project": update[0], "version": update[1], "title": exc.title,
+                                   "number": display_mod_version(exc.beta["version_number"], changes.profile)}
+            return {"problem": str(exc), "hint": "", **actions}
         except ModVersionConflict as exc:
             repair, hint = changes.suggest(exc, options, catalog)
-            return {"problem": str(exc), "details": exc.details, "repair": repair, "hint": hint}
+            preserve = (exc.project, exc.dependent_project) if repair and repair["keep"] else (
+                exc.dependent_project, exc.project)
+            focus = (exc.project, exc.dependent_project) if exc.dependent_project in ordered and exc.project not in ordered else (
+                exc.dependent_project, exc.project)
+            actions = self._mod_conflict_actions(changes.profile, ordered, preserve,
+                                                 show_projects=focus)
+            return {"problem": str(exc), "details": exc.details, "repair": repair, "hint": hint, **actions}
+        except ModFileConflict as exc:
+            return {"problem": str(exc), "repair": None, "hint": "",
+                    **self._mod_conflict_actions(changes.profile, ordered, exc.projects, files=exc.files)}
         except LauncherError as exc:
             return {"problem": str(exc), "repair": None, "hint": ""}
-        return {"problem": None, "fabricChecks": checked}
+        return {"problem": None, "fabricChecks": checked, "testDependencies": betas}
 
-    def _cmd_mod_updates_plan(self, identifier, scan, selected):
+    def _mod_conflict_actions(self, profile, selected, projects, *, files=(), show_projects=None):
+        installed = self.api.installed(profile)
+        keep = next((key for key in projects if key in selected and key in installed), None)
+        result = {}
+        if keep:
+            entry = installed[keep]
+            result["keep"] = {"project": keep, "title": entry["title"],
+                              "version": display_mod_version(entry["version"], profile)}
+        filename = None
+        if files:
+            existing = {name.casefold(): name for name, _, _ in self.api.list_files(profile, installed=installed)}
+            filename = next((existing[name.casefold()] for name in files if name.casefold() in existing), None)
+        if filename is None:
+            for key in projects if show_projects is None else show_projects:
+                if key in installed:
+                    filename = self.api.file_path(profile, installed[key]["filename"]).name
+                    break
+        if filename is not None:
+            result["targetFile"] = filename
+        return result
+
+    def _cmd_mod_updates_plan(self, identifier, scan, selected, test_dependencies=None):
         profile = self._profile(identifier)
         def preview():
             _, catalog, manifest_cache, ordered, expected = self._mod_update_selection(identifier, scan, selected)
             changes = ModVersionChanges(profile, self.api, manifest_cache)
-            plan = changes.plan_updates(ordered, expected, catalog=catalog)
+            permitted = self._mod_test_permissions(scan, ordered, test_dependencies)
+            plan = changes.plan_updates(ordered, expected, catalog=catalog, test_dependencies=permitted)
             lines = [f"Сборка «{profile.name}» · {profile.edition}"]
             lines.extend(f"Добавить{' отключённую' if not item['enabled'] else ''} зависимость: {item['name']}"
+                         f"{' (бета, разрешена для этого обновления)' if item['channel'] == 'beta' else ''}"
                          for item in plan["extras"])
             lines.extend(f"Включить зависимость: {target}" for _, target in plan["switches"])
             lines.extend(plan["fabric_checks"])
@@ -821,6 +887,7 @@ class Desktop:
                 self._max(len(plan["downloads"]))
                 changes.apply(plan, self._status, self._progress)
                 self.mod_update_scan = None
+                self.mod_test_offers.clear()
 
             return self._confirm(apply, title="Применить обновления модов", label="Обновить выбранные",
                                  modUpdates=plan["versions"], lines=lines)

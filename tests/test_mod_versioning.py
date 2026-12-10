@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from launcher_core import LauncherError, Modrinth, Profile, read_json, write_json
+from launcher_core import LauncherError, ModDependencyUnavailable, Modrinth, Profile, read_json, write_json
 from mod_versioning import ModVersionChanges
 from operation import Operation, OperationCancelled, operation_context
 
@@ -297,6 +297,8 @@ class TestModVersioning(unittest.TestCase):
         self.assertEqual(status["details"]["dependentVersion"], "1.8.7")
         self.assertEqual(status["repair"]["label"], "Оставить Sodium 0.6.13")
         self.assertTrue(status["repair"]["keep"])
+        self.assertEqual(status["keep"]["project"], "dep")
+        self.assertEqual(status["targetFile"], "old.jar")
 
         # With Iris selected, offer the exact version even when older and absent in the initial list.
         status = desktop._cmd_mod_updates_preflight(**args, selected={"main": "new", "dep": "libnext"})
@@ -332,8 +334,70 @@ class TestModVersioning(unittest.TestCase):
         status = desktop._cmd_mod_updates_preflight(**args, selected={})
         self.assertIn("Iris Shaders", status["problem"])
         self.assertIn("0.6.13", status["problem"])
+        self.assertNotIn("keep", status)
+        self.assertEqual(status["targetFile"], "old.jar")
         self.assertEqual(status["repair"]["row"]["project"], "dep")
         self.assertIsNone(desktop._cmd_mod_updates_preflight(**args, selected={"dep": "need"})["problem"])
+
+    def test_dependency_prefers_a_stable_jar_and_never_implicitly_uses_beta_or_alpha(self):
+        self.versions["new"]["dependencies"] = [dependency("required", "dep")]
+        self.versions["lib"]["version_type"] = "alpha"
+        selected, expected = {"main": "new"}, {"main": "old"}
+        with self.assertRaisesRegex(ModDependencyUnavailable, "альфа-версии") as blocked:
+            self.change.plan_updates(selected, expected)
+        self.assertIsNone(blocked.exception.beta)
+        self.versions["beta"] = build_version("dep", "beta", "beta.jar", channel="beta")
+        self.versions["beta"]["date_published"] = "2026-12-10T00:00:00Z"
+        with self.assertRaises(ModDependencyUnavailable) as blocked:
+            self.change.plan_updates(selected, expected)
+        self.assertEqual(blocked.exception.beta["id"], "beta")
+        self.versions["lib"]["version_type"] = "release"
+        plan = self.change.plan_updates(selected, expected)
+        self.assertEqual(plan["downloads"]["dep"], "lib.jar")
+        self.download.assert_not_called()
+
+    @unittest.skipUnless(os.name == "nt", "The desktop launcher runs on Windows")
+    def test_forge_beta_dependency_requires_consent_for_the_exact_update_and_stays_in_preview(self):
+        from desktop import Desktop
+
+        profile = Profile("1.20.1", "forge", self.root)
+        self.previous["main"].update(title="JEI", version="15.20", date_published="2026-12-01T04:30:00Z")
+        write_json(self.receipt, self.previous)
+        self.versions["new"].update(name="JEI", version_number="15.75.0.244",
+                                    dependencies=[dependency("required", "dep")])
+        self.versions["newer"] = self.versions["new"] | {"id": "newer", "version_number": "15.75.1"}
+        self.versions["lib"].update(name="MezzConfig", version_number="0.7.1", version_type="beta")
+        for item in self.versions.values():
+            item.update(loaders=["forge"], game_versions=["1.20.1"])
+        desktop = Desktop(self.root / "app")
+        desktop.api = self.api
+        desktop.profiles["fixture"] = profile
+        rows = {"main": {"currentId": "old", "choices": [{"id": "new"}, {"id": "newer"}]}}
+        desktop.mod_update_scan = ("scan", "fixture", rows, {}, {})
+        args = {"identifier": "fixture", "scan": "scan", "selected": {"main": "new"}}
+        blocked = desktop._cmd_mod_updates_preflight(**args)
+        self.assertIn("«JEI» (15.75.0.244) требует «MezzConfig»", blocked["problem"])
+        self.assertIn("бета", blocked["problem"])
+        self.assertEqual(blocked["keep"]["project"], "main")
+        self.assertEqual(blocked["beta"]["number"], "0.7.1")
+        token = blocked["beta"]["token"]
+        with self.assertRaises(ModDependencyUnavailable):
+            desktop._cmd_mod_updates_plan(**args)
+        with self.assertRaisesRegex(LauncherError, "устарело"):
+            desktop._cmd_mod_updates_preflight("fixture", "scan", {"main": "newer"}, test_dependencies=[token])
+        with self.assertRaisesRegex(LauncherError, "устарело"):
+            desktop._cmd_mod_updates_plan(**args, test_dependencies=["unoffered"])
+        ready = desktop._cmd_mod_updates_preflight(**args, test_dependencies=[token])
+        self.assertIsNone(ready["problem"])
+        self.assertEqual(ready["testDependencies"], ["MezzConfig · 0.7.1"])
+        preview = desktop._cmd_mod_updates_plan(**args, test_dependencies=[token])
+        self.assertTrue(any("MezzConfig · 0.7.1 (бета" in line for line in preview["lines"]))
+        self.download.assert_not_called()
+        self.assertEqual({name.name for name in self.mods.iterdir()}, {"old.jar"})
+        desktop._cmd_commit(preview["token"])
+        self.assertEqual({name.name for name in self.mods.iterdir()}, {"new.jar", "lib.jar"})
+        ModVersionChanges(profile, self.api).undo(lambda _: None)
+        self.assertEqual({name.name for name in self.mods.iterdir()}, {"old.jar"})
 
 
 if __name__ == "__main__":

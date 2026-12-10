@@ -59,7 +59,7 @@ function modIcon(url,name){
 const routes={home:['Играть','play'],discover:['Каталог','compass'],skins:['Персонаж','shirt'],settings:['Настройки','settings'],detail:['Сборка','cube']};
 const s={route:'home',detail:null,tab:'overview',profiles:[],recent:[],selected:null,nickname:'Player',activity:{},reduceMotion:false,
  query:'',sort:'name',view:'grid',target:'', catalog:{query:'',sort:'downloads',serial:0,hits:[],seen:new Set(),installed:new Set(),total:0,offset:0},
- mods:null,modUndo:null,modQuery:'',modNames:new Set(),appearance:null,look:null,avatar:{},walking:true};
+ mods:null,modUndo:null,modQuery:'',modNames:new Set(),modConflictJump:null,appearance:null,look:null,avatar:{},walking:true};
 let updateRun=null;
 let history=[['home',null]], index=0, toastTimer, cancelModal, lastActivity, searchTimer, booted=false;
 const by=id=>s.profiles.find(p=>p.id===id), selected=()=>by(s.selected), current=()=>by(s.detail);
@@ -286,7 +286,7 @@ function modRows(){
  if(!s.mods) return loading();
  const list=s.mods.filter(m=>fold(`${m.name} ${m.file}`).includes(fold(s.modQuery.trim())));
  if(!list.length) return empty('box',s.modQuery?'Моды не найдены':'В сборке пока нет модов',s.modQuery?'Попробуй другой запрос.':'Установи мод из каталога или добавь файл с компьютера.');
- return `<div class="result-list">${list.map(m=>`<article class="result surface installed-result"><label class="mod-selection"><input type="checkbox" class="pick-mod" aria-label="Отметить ${esc(m.name)}" data-key="${esc(m.file)}" ${s.modNames.has(m.file)?'checked':''}></label>
+ return `<div class="result-list">${list.map(m=>`<article class="result surface installed-result" ${s.modConflictJump?.file===m.file?`data-conflict-target tabindex="-1" aria-label="${esc(m.name)} · ${esc(m.file)}"`:''}><label class="mod-selection"><input type="checkbox" class="pick-mod" aria-label="Отметить ${esc(m.name)}" data-key="${esc(m.file)}" ${s.modNames.has(m.file)?'checked':''}></label>
    ${modIcon(m.icon,m.name)}<div class="result-details">${m.project?`<button class="result-title truncate" ${attr('project',m.project)}>${esc(m.name)}</button>`:`<span class="result-title truncate">${esc(m.name)}</span>`}
    <span class="meta">${esc(m.version)} · ${m.enabled?'Включён':'Отключён'}</span><small class="muted truncate">${esc(m.file)}</small></div>
    <div class="row wrap mod-row-actions">${m.versioned?btn('Сменить версию','refresh','switchModVersion',m.project,'compact ghost',false,'Сменить версию: '+m.name):
@@ -297,10 +297,16 @@ function modUndoAction(){
  const bulk=u?.versions?.length>1;
  return u?`<div class="mod-undo"><small>${bulk?`Последнее обновление · модов: ${u.versions.length}`:`${esc(u.title)} · ${esc(u.old)} → ${esc(u.new)}`}</small>${btn(bulk?'Откатить обновление':'Откатить смену версии','left','undoModVersion',s.detail,'compact')}</div>`:'';
 }
+function modConflictBanner(){
+ const jump=s.modConflictJump;
+ if(!jump)return '';
+ return `<div class="mod-conflict-jump"><div><small>Мод из проверки совместимости</small><strong>${esc(jump.file)}</strong></div>
+  ${btn('К выбору обновлений','left','returnModUpdates',undefined,'compact')}</div>`;
+}
 function content(p){
  if(p.loader==='vanilla') return empty('cube','Эта сборка без модов','Для установки модов нужна сборка с поддерживаемым загрузчиком.',btn('Создать сборку с модами','plus','createModded',undefined,'primary'));
  return `<div class="mods-controls"><div class="toolbar wrap">${search('mod-search','Установленные моды',s.modQuery)}${btn('Обновить всё','refresh','bulkModUpdates',p.id)}${btn('Найти в каталоге','compass','discoverFor',p.id)}${btn('Добавить файлы','upload','importMods',p.id)}</div>
- <div class="mods-actions"><div class="row wrap">${btn('Папка модов','folder','modFolder',p.id,'compact')}${btn('Экспорт ZIP','download','exportMods',p.id,'compact',!s.modNames.size)}</div><span id="mod-count" role="status">Отмечено: ${s.modNames.size}</span></div></div><div id="mod-undo">${modUndoAction()}</div><div id="mod-results">${modRows()}</div>`;
+ <div class="mods-actions"><div class="row wrap">${btn('Папка модов','folder','modFolder',p.id,'compact')}${btn('Экспорт ZIP','download','exportMods',p.id,'compact',!s.modNames.size)}</div><span id="mod-count" role="status">Отмечено: ${s.modNames.size}</span></div><div id="mod-conflict-jump">${modConflictBanner()}</div></div><div id="mod-undo">${modUndoAction()}</div><div id="mod-results">${modRows()}</div>`;
 }
 const section=(title,body)=>`<section class="surface section"><h3>${title}</h3>${body}</section>`;
 const foot=(...buttons)=>`<div class="foot">${buttons.join('')}</div>`;
@@ -521,6 +527,7 @@ function render(animate=false){
 async function navigate(route,id=null,push=true){
  if(route==='detail'&&!by(id)){route='home';id=null;}
  const changed=s.route!==route||s.detail!==id;
+ if(changed)s.modConflictJump=null;
  if(changed&&s.route==='discover')cancelSearch();
  if(push&&changed){history=[...history.slice(0,index+1),[route,id]];index++;}
  if(route==='detail'&&s.detail!==id){
@@ -531,6 +538,35 @@ async function navigate(route,id=null,push=true){
  if(route==='skins') await reloadAppearance();
 }
 let modRequest=0;
+function paintModRows(){
+ const results=$('#mod-results');
+ if(results){results.innerHTML=modRows();syncModSelection();}
+}
+function setModConflictJump(jump){
+ s.modConflictJump=jump;
+ const banner=$('#mod-conflict-jump');
+ if(banner)banner.innerHTML=modConflictBanner();
+ paintModRows();
+}
+async function showConflictMod(identifier,file,back){
+ if(s.detail!==identifier||s.tab!=='content')return;
+ closeModal(true);
+ const jump={file,back,query:s.modQuery};
+ s.modQuery='';
+ const input=$('#mod-search');if(input)input.value='';
+ setModConflictJump(jump);
+ await reloadMods();
+ if(s.modConflictJump!==jump)return;
+ const row=$('[data-conflict-target]',main);
+ if(!row){notify(`Файл «${file}» больше не найден в сборке.`,true);return;}
+ row.scrollIntoView({block:'center',behavior:'instant'});row.focus({preventScroll:true});
+}
+function returnModUpdates(){
+ const jump=s.modConflictJump;
+ if(!jump)return;
+ if(!s.modQuery&&jump.query){s.modQuery=jump.query;const input=$('#mod-search');if(input)input.value=s.modQuery;}
+ setModConflictJump(null);jump.back();
+}
 function syncModSelection(){
  const count=$('#mod-count'),button=$('[data-do=exportMods]');
  if(count)count.textContent=`Отмечено: ${s.modNames.size}`;
@@ -544,8 +580,7 @@ async function reloadMods(){
  const mods=Array.isArray(response)?response:response.mods;
  s.modUndo=response.undo||null;
  s.mods=mods;s.modNames=new Set(mods.filter(x=>s.modNames.has(x.file)).map(x=>x.file));
- const results=$('#mod-results');
- if(results){results.innerHTML=modRows();syncModSelection();}
+ paintModRows();
  const undo=$('#mod-undo');if(undo)undo.innerHTML=modUndoAction();
 }
 let appearanceRequest=0;
@@ -815,15 +850,21 @@ async function switchModVersion(project){
 }
 async function bulkModUpdates(identifier){
  const profile=by(identifier);if(!profile)return;
+ if(s.modConflictJump)setModConflictJump(null);
  const data=await rpc('mod_updates',{identifier});
  if(s.detail!==identifier||s.tab!=='content'||dialog.open)return;
  if(data.sources?.changed)await reloadMods();
  if(s.detail!==identifier||s.tab!=='content'||dialog.open)return;
- const scan=data.token, cache=new Map();
+ const scan=data.token, cache=new Map(), betaApprovals=new Map();
  const rows=data.updates;
  const choices=rows.map(row=>({selected:true,id:row.choices[0].id}));
  let checking=false,queued=null,delay,serial=0;
  const selectedVersions=()=>Object.fromEntries(rows.flatMap((row,i)=>choices[i].selected?[[row.project,choices[i].id]]:[]));
+ const betaTokens=selected=>[...betaApprovals.values()].filter(offer=>selected[offer.project]===offer.version).map(offer=>offer.token);
+ function updateArgs(selected){
+  const test_dependencies=betaTokens(selected);
+  return {identifier,scan,selected,...(test_dependencies.length?{test_dependencies}:{})};
+ }
  const recognized=data.sources?.linked?.length||0;
  const noticeLines=[recognized?`Связь с каталогом найдена для файлов: ${recognized}.`:'',
   data.sources?.duplicates?'Моды с несколькими файлами одной записи каталога пропущены. Убери дубликаты перед обновлением.':'',
@@ -847,7 +888,8 @@ async function bulkModUpdates(identifier){
   const selected=selectedVersions();
   if(submit)submit.disabled=true;
   panel.hidden=false;panel.dataset.state='checking';
-  panel.textContent=Object.keys(selected).length?'Проверяю совместимость выбранных версий…':'Проверяю установленные версии…';
+  $('.bulk-preflight-copy',panel).textContent=Object.keys(selected).length?'Проверяю совместимость выбранных версий…':'Проверяю установленные версии…';
+  $('.bulk-conflict-actions',panel).replaceChildren();
   delay=setTimeout(()=>{queued={request,panel,submit,selected};drain();},120);
  }
  async function drain(){
@@ -858,7 +900,7 @@ async function bulkModUpdates(identifier){
     const {request,panel,submit,selected}=queued;queued=null;
     if(request!==serial||!panel.isConnected||!dialog.open)continue;
     let result;
-    try{result=await rpc('mod_updates_preflight',{identifier,scan,selected});}
+    try{result=await rpc('mod_updates_preflight',updateArgs(selected));}
     catch(error){result={problem:error.message};}
     if(request!==serial||!panel.isConnected||!dialog.open)continue;
     const count=Object.keys(selected).length;
@@ -868,15 +910,45 @@ async function bulkModUpdates(identifier){
       <span>Версия ${esc(dependency.dependentVersion)}</span></div><div><small>Зависимость</small><strong>${esc(dependency.dependency)}</strong>
       <span>В каталоге закреплена ${esc(dependency.required)}</span><span>Выбрана ${esc(dependency.selected)}</span></div></div>`:
      `<strong>${esc(result.problem)}</strong>`;
-    const checks=result.fabricChecks||[];
+     const checks=result.fabricChecks||[], betas=result.testDependencies||[];
+     const keep=result.keep;
     panel.hidden=!rows.length&&!result.problem&&!checks.length;
-    panel.innerHTML=result.problem?conflict+(result.hint?`<small>${esc(result.hint)}</small>`:''):
+     $('.bulk-preflight-copy',panel).innerHTML=result.problem?conflict+(result.hint?`<small>${esc(result.hint)}</small>`:'')+
+      (result.targetFile?`<small class="bulk-conflict-file">Файл в сборке <code>${esc(result.targetFile)}</code></small>`:'')+
+      (keep?`<small>Можно оставить «${esc(keep.title)}» на версии ${esc(keep.version)}.</small>`:''):
      (count?'По проверенным правилам конфликтов не найдено.':rows.length?'Нет выбранных изменений.':'')+
-     checks.map(line=>`<small>${esc(line)}</small>`).join('');
-    if(result.repair){
-     const action=document.createElement('button');action.type='button';action.className='btn compact';action.textContent=result.repair.label;
-     action.addEventListener('click',()=>useRepair(result.repair));panel.append(action);
-    }
+     checks.map(line=>`<small>${esc(line)}</small>`).join('')+
+     betas.map(line=>`<small class="bulk-beta-note">Разрешённая бета-зависимость · ${esc(line)}</small>`).join('');
+     if(result.problem||betaTokens(selected).length){
+      const actions=$('.bulk-conflict-actions',panel);
+      const addAction=(label,action,title)=>{
+       const button=document.createElement('button');button.type='button';button.className='btn compact';button.textContent=label;
+       if(title)button.title=title;
+       button.addEventListener('click',action);actions.append(button);
+      };
+      if(result.beta){
+       const offer=result.beta;
+       addAction(`Разрешить бету ${offer.title} ${offer.number}`,()=>{
+        betaApprovals.set(offer.token,offer);
+        enqueue(panel,submit);$('.bulk-preflight-copy',panel).focus({preventScroll:true});
+       });
+      }
+      if(result.repair&&!result.repair.keep)addAction(result.repair.label,()=>useRepair(result.repair));
+      const keepIndex=keep?rows.findIndex(row=>row.project===keep.project):-1;
+      if(keepIndex>=0&&choices[keepIndex].selected){
+       addAction('Оставить текущую версию',()=>{
+        const toggle=$(`#mod-update-${keepIndex}`,dialog);
+        toggle.checked=false;toggle.dispatchEvent(new Event('change'));
+        toggle.focus({preventScroll:true});
+       },`${keep.title} · ${keep.version}`);
+      }else if(result.repair?.keep&&Object.hasOwn(selected,result.repair.project)){
+       addAction(result.repair.label,()=>useRepair(result.repair));
+      }
+      if(result.targetFile)addAction('Показать мод в сборке',()=>showConflictMod(identifier,result.targetFile,show).catch(reportError));
+      if(!result.problem&&betas.length)addAction('Отозвать разрешение на беты',()=>{
+       betaApprovals.clear();enqueue(panel,submit);$('.bulk-preflight-copy',panel).focus({preventScroll:true});
+      });
+     }
     if(submit)submit.disabled=Boolean(result.problem)||!count;
    }
   }finally{checking=false;}
@@ -896,12 +968,12 @@ async function bulkModUpdates(identifier){
    ${notices}<div class="row wrap bulk-mod-picker" ${rows.length?'':'hidden'}>${checkbox('bulk-select-all','Выбрать все',true)}<span id="bulk-mod-count" class="muted" role="status"></span></div>
    <div id="bulk-mod-choices" class="mod-update-list">${items}</div>`,{
     wide:true,icon:'refresh',eyebrow:`${profile.name} · ${profile.edition}`,label:rows.length?'Посмотреть изменения':'Закрыть',inlineErrors:true,
-    footerExtra:'<div id="bulk-preflight" class="bulk-preflight" role="status"></div>',
+     footerExtra:'<div id="bulk-preflight" class="bulk-preflight"><div class="bulk-preflight-copy" role="status" tabindex="-1"></div><div class="bulk-conflict-actions"></div></div>',
     submit:rows.length?async()=>{
      const selected=selectedVersions();
      const body=$('.modal-body',dialog);body.inert=true;closeSelect();
      let plan;
-     try{plan=await rpc('mod_updates_plan',{identifier,scan,selected});}finally{body.inert=false;}
+      try{plan=await rpc('mod_updates_plan',updateArgs(selected));}finally{body.inert=false;}
      await confirmPlan(plan,async()=>{
       if(s.detail===identifier)await reloadMods();
       notify(`Обновлено модов: ${Object.keys(selected).length}. Откат доступен во вкладке «Контент».`);
@@ -911,6 +983,8 @@ async function bulkModUpdates(identifier){
   const all=$('#bulk-select-all',dialog), group=$('#bulk-mod-choices',dialog), submit=$('button[type=submit]',dialog), panel=$('#bulk-preflight',dialog);
   function selection(){
    const count=choices.filter(x=>x.selected).length;
+   const selected=selectedVersions();
+   for(const [token,offer] of betaApprovals)if(selected[offer.project]!==offer.version)betaApprovals.delete(token);
    all.checked=count===rows.length;all.indeterminate=Boolean(count&&count<rows.length);
    $('#bulk-mod-count',dialog).textContent=`Выбрано ${count} из ${rows.length}`;enqueue(panel,submit);
    delete dialog.dataset.operationResult;paintCancel();
@@ -1125,7 +1199,7 @@ const actions={
    result.incompatible?'Файл найден в каталоге, но не подходит этой версии Minecraft или загрузчику.':
     'В каталоге нет файла с такой контрольной суммой. Этот мод можно заменить вручную.'),Boolean(result.error));
  },
- bulkModUpdates,
+  bulkModUpdates,returnModUpdates,
  undoModVersion:identifier=>{
   const u=s.modUndo;if(!u)return;
   const bulk=u.versions?.length>1;

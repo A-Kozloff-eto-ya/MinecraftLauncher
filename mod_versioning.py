@@ -13,7 +13,7 @@ from urllib.error import HTTPError
 from uuid import uuid4
 
 from build_profiles import is_link
-from launcher_core import LauncherError, display_mod_version, read_json, safe_filename, write_json
+from launcher_core import LauncherError, ModFileConflict, display_mod_version, read_json, safe_filename, write_json
 from mod_sources import matches_receipt
 from operation import checkpoint, finish_operation
 
@@ -65,18 +65,20 @@ def declared_conflict(rule, project, mod, filename):
 
 
 def check_conflicts(mods, active, changed, local_names):
-    active_mods = {key: mods[key] for key in active}
+    active_mods = {key: entry for key, entry in mods.items() if key in active}
     for project, mod in active_mods.items():
         checkpoint()
         for rule in mod.get("incompatible", ()):
             for other, entry in active_mods.items():
                 if project != other and (project in changed or other in changed) and declared_conflict(
                         rule, other, entry, entry["filename"]):
-                    raise LauncherError(f"«{mod['title']}» несовместим с «{entry['title']}». Выбери другую версию.")
+                    raise ModFileConflict(f"«{mod['title']}» несовместим с «{entry['title']}». Выбери другую версию.",
+                                          projects=(project, other))
             if project in changed and not (rule.get("project_id") or rule.get("version_id")):
                 conflict = next((name for name in local_names if declared_conflict(rule, None, {}, name)), None)
                 if conflict:
-                    raise LauncherError(f"«{mod['title']}» несовместим с файлом «{conflict}».")
+                    raise ModFileConflict(f"«{mod['title']}» несовместим с файлом «{conflict}».",
+                                          files=(conflict,), projects=(project,))
 
 
 class ModVersionChanges:
@@ -157,8 +159,9 @@ class ModVersionChanges:
     def plan(self, project, version):
         return self._plan({project: version}, stable_only=False)
 
-    def plan_updates(self, selected, expected, *, catalog=None):
-        return self._plan(selected, expected=expected, stable_only=True, catalog=catalog)
+    def plan_updates(self, selected, expected, *, catalog=None, test_dependencies=()):
+        return self._plan(selected, expected=expected, stable_only=True, catalog=catalog,
+                          test_dependencies=test_dependencies)
 
     @staticmethod
     def _pins(entry, catalog):
@@ -182,7 +185,8 @@ class ModVersionChanges:
                 if (project in active and project != key and (check_all or project in selected or key in selected)
                         and wanted != mods[project].get("version_id")
                         and not checks.allows(entry | {"project_id": key}, project, wanted, mods[project])):
-                    raise self.api.version_conflict(project, wanted, mods[project], entry, catalog, profile=self.profile)
+                    raise self.api.version_conflict(project, wanted, mods[project], entry | {"project_id": key},
+                                                    catalog, profile=self.profile)
 
     def check_installed(self, catalog):
         installed = self.api.installed(self.profile)
@@ -221,7 +225,7 @@ class ModVersionChanges:
         return {"project": project, "version": wanted, "keep": False, "row": row,
                 "label": f"Выбрать {title} {proposed}"}, ""
 
-    def _plan(self, selected, *, stable_only, expected=None, catalog=None):
+    def _plan(self, selected, *, stable_only, expected=None, catalog=None, test_dependencies=()):
         profile, api = self.profile, self.api
         installed = api.installed(profile)
         if not selected:
@@ -245,12 +249,13 @@ class ModVersionChanges:
         ensure_plain(profile.mods_receipt)
         receipt = read_json(profile.mods_receipt, {})
         checks = api.dependency_checks(profile, catalog, self.manifest_cache)
-        resolved, files = api.plan_projects(profile, roots, replacing=selected, stable_only=stable_only, catalog=catalog, checks=checks)
+        resolved, files = api.plan_projects(profile, roots, replacing=selected, stable_only=stable_only, catalog=catalog,
+                                            checks=checks, test_dependencies=test_dependencies)
         switches, active_dependencies = [], set()
         if enabled_roots:
             switches, (resolved, files) = api.plan_enable(profile, (key for key in selected if key in enabled_roots),
                 resolved=resolved, files=files, replacing=selected, visited=active_dependencies, stable_only=stable_only,
-                catalog=catalog, checks=checks)
+                catalog=catalog, checks=checks, test_dependencies=test_dependencies, updates=selected)
         for key in selected:
             if key in active_dependencies and key not in enabled_roots:
                 raise LauncherError(f"Включённому моду нужен отключённый «{installed[key]['title']}». Включи его или измени выбор обновлений.")
@@ -259,12 +264,16 @@ class ModVersionChanges:
                      for key, item in resolved.items()}
         removed = [*prior.values(), *(jar_name(src) for src, _ in switches)]
         added = list(downloads.values()) + [jar_name(dst) for _, dst in switches]
-        occupied = {name.removesuffix(".disabled").casefold() for name in data if name not in removed}
+        occupied = {name.removesuffix(".disabled").casefold(): name for name in data if name not in removed}
+        download_projects = {name: key for key, name in downloads.items()}
         for name in added:
             stem = name.removesuffix(".disabled").casefold()
             if stem in occupied:
-                raise LauncherError(f"В сборке уже есть файл «{name}». Лаунчер не будет его заменять.")
-            occupied.add(stem)
+                existing = occupied[stem]
+                raise ModFileConflict(f"В сборке уже есть файл «{name}». Лаунчер не будет его заменять.",
+                                      files=(existing,), projects=(download_projects[item] for item in (name, existing)
+                                                                   if item in download_projects))
+            occupied[stem] = name
         final_mods = installed | resolved
         changed = set(resolved) | {key for key, mod in installed.items()
                                    if mod["filename"] in {dst for _, dst in switches}}
@@ -273,12 +282,16 @@ class ModVersionChanges:
         check_conflicts(final_mods, active, changed,
                         [name for name in data if name not in removed and not name.endswith(".disabled")]
                         + [name for name in added if not name.endswith(".disabled")])
+        switched = {dst for _, dst in switches}
+        projects = {entry["filename"]: key for key, entry in installed.items() if entry["filename"] in switched}
+        projects.update(download_projects)
         checks.validates_local_changes(data, installed, removed, switches,
-                                       {name: files[key] for key, name in downloads.items()})
+                                       {name: files[key] for key, name in downloads.items()}, projects=projects)
         versions = [{"title": installed[key]["title"], "old": display_mod_version(installed[key]["version"], profile),
                      "new": display_mod_version(resolved[key]["version"], profile),
                      "enabled": key in enabled_roots} for key in selected]
-        extras = [{"name": f"{item['title']} · {display_mod_version(item['version'], profile)}", "enabled": key in active_dependencies}
+        extras = [{"name": f"{item['title']} · {display_mod_version(item['version'], profile)}",
+                   "enabled": key in active_dependencies, "channel": item.get("version_type")}
                   for key, item in resolved.items() if key not in selected]
         return {**versions[0], "versions": versions, "extras": extras, "fabric_checks": sorted(checks.accepted | checks.notices),
                 "dependencies": [item["name"] for item in extras],
