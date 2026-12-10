@@ -2,6 +2,13 @@
 let activeList;
 let listSerial=0;
 const fold=text=>text.toLocaleLowerCase('ru').replaceAll('ё','е');
+const svgNS='http://www.w3.org/2000/svg';
+// Fixed overlay edges should not sit between physical pixels on scaled displays.
+export function alignOverlayPixel(value,min=0,max=Infinity){
+ const scale=window.devicePixelRatio||1;
+ const first=Math.ceil(min*scale),last=Math.max(first,Math.floor(max*scale));
+ return Math.min(last,Math.max(first,Math.round(value*scale)))/scale;
+}
 export function closeSelect(restore=false){
  if(activeList)activeList(restore);
 }
@@ -25,8 +32,18 @@ export function mountSelects(root){
   trigger.setAttribute('aria-label',label);
   const caption=document.createElement('span');
   caption.className='select-caption';
-  const chevron=document.createElement('span');
-  chevron.className='select-arrow';
+  const chevron=document.createElementNS(svgNS,'svg'),path=document.createElementNS(svgNS,'path');
+  chevron.setAttribute('class','select-arrow');
+  chevron.setAttribute('viewBox','0 0 16 16');
+  chevron.setAttribute('aria-hidden','true');
+  chevron.setAttribute('focusable','false');
+  path.setAttribute('d','m4 6 4 4 4-4');
+  path.setAttribute('fill','none');
+  path.setAttribute('stroke','currentColor');
+  path.setAttribute('stroke-width','1.65');
+  path.setAttribute('stroke-linecap','round');
+  path.setAttribute('stroke-linejoin','round');
+  chevron.append(path);
   trigger.append(caption,chevron);
   holder.append(trigger);
   const sync=()=>{
@@ -57,15 +74,23 @@ export function mountSelects(root){
    if(select.options.length>15)panel.append(filter);
    panel.append(list);
    holder.append(panel);
+   let frame=0;
    const position=()=>{
     if(!trigger.isConnected){close();return;}
     const r=trigger.getBoundingClientRect();
     const above=r.top, below=innerHeight-r.bottom;
-    const up=below<Math.min(panel.offsetHeight+6,265)&&above>below;
-    panel.style.width=Math.min(innerWidth-16,Math.max(172,r.width))+'px';
-    panel.style.maxHeight=Math.max(100,Math.min(338,(up?above:below)-10))+'px';
-    panel.style.left=Math.max(8,Math.min(r.left,innerWidth-panel.offsetWidth-8))+'px';
-    panel.style.top=Math.max(8,up?r.top-panel.offsetHeight-5:r.bottom+5)+'px';
+     panel.style.width=alignOverlayPixel(r.width,Math.min(172,innerWidth-16),innerWidth-16)+'px';
+     const needed=list.scrollHeight+panel.offsetHeight-list.offsetHeight;
+     const up=below<Math.min(needed+13,265)&&above>below;
+     panel.classList.toggle('opens-up',up);
+     panel.style.maxHeight=Math.max(0,Math.min(338,(up?above:below)-13))+'px';
+     const {width,height}=panel.getBoundingClientRect();
+     panel.style.left=alignOverlayPixel(r.left,8,innerWidth-width-8)+'px';
+     panel.style.top=alignOverlayPixel(up?r.top-height-5:r.bottom+5,8,innerHeight-height-8)+'px';
+   };
+   const schedulePosition=e=>{
+    if(frame||e.type==='scroll'&&e.target instanceof Node&&panel.contains(e.target))return;
+    frame=requestAnimationFrame(()=>{frame=0;position();});
    };
    function close(restore=false){
     if(activeList!==close)return;
@@ -75,16 +100,19 @@ export function mountSelects(root){
     panel.inert=true;
     panel.setAttribute('aria-hidden','true');
     panel.hidePopover();
-    window.removeEventListener('resize',position);
-    document.removeEventListener('scroll',position,true);
+     if(frame)cancelAnimationFrame(frame);
+     window.removeEventListener('resize',schedulePosition);
+     document.removeEventListener('scroll',schedulePosition,true);
     document.removeEventListener('pointerdown',outside,true);
     if(restore&&trigger.isConnected)trigger.focus({preventScroll:true});
-    setTimeout(()=>panel.remove(),170);
+     const animations=panel.getAnimations();
+     if(animations.length)Promise.allSettled(animations.map(animation=>animation.finished)).then(()=>panel.remove());
+     else panel.remove();
    }
    const outside=e=>{if(!holder.contains(e.target))close();};
-   function paint(){
+    function paint(enter=false){
     list.replaceChildren();
-    let group;
+     let group,index=0;
     for(const option of select.options){
      if(option.disabled||!fold(option.label).includes(fold(filter.value.trim())))continue;
      const next=option.parentElement.tagName==='OPTGROUP'?option.parentElement.label:null;
@@ -95,6 +123,7 @@ export function mountSelects(root){
      const row=document.createElement('button');
      row.type='button';row.className='select-option';row.textContent=option.label;
      row.setAttribute('role','option');row.setAttribute('aria-selected',String(option.selected));
+      if(enter&&index<6)row.dataset.enter=String(index++);
      row.addEventListener('click',()=>{
       select.value=option.value;close(true);
       select.dispatchEvent(new Event('change',{bubbles:true}));
@@ -119,10 +148,10 @@ export function mountSelects(root){
    filter.addEventListener('input',()=>{paint();position();});
    panel.addEventListener('keydown',key);
    activeList=close;
-   paint();panel.showPopover();position();
+    paint(true);panel.showPopover();position();
    trigger.setAttribute('aria-expanded','true');trigger.setAttribute('aria-controls',list.id);
-   window.addEventListener('resize',position);
-   document.addEventListener('scroll',position,true);
+    window.addEventListener('resize',schedulePosition,{passive:true});
+    document.addEventListener('scroll',schedulePosition,{capture:true,passive:true});
    document.addEventListener('pointerdown',outside,true);
    if(filter.isConnected)filter.focus({preventScroll:true});
    else (list.querySelector('[aria-selected=true]')||list.querySelector('[role=option]'))?.focus();

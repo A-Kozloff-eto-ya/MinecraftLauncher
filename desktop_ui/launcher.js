@@ -1,4 +1,4 @@
-import {closeSelect,mountSelects} from './overlays.js';
+import {alignOverlayPixel,closeSelect,mountSelects} from './overlays.js';
 import {AvatarView} from './avatar_view.js';
 import {renderRichText,summaryText} from './rich_text.js';
 
@@ -322,7 +322,7 @@ function detail(){
    ${section('Удаление сборки','<p>Будут удалены файлы этой сборки и её локальные миры.</p>'+foot(btn('Удалить сборку','close','delete',p.id,'danger')))}</div>`;
  return `<section class="page"><div class="row instance-hero" data-build-context="${esc(p.id)}">${cover(p,'large')}<div class="detail-name"><h1>${esc(p.name)}</h1><p class="sub">${esc(p.edition)}</p></div>
  <div class="row detail-actions">${btn('Играть','triangle','play',p.id,'primary')}${btn('','more','buildMenu',p.id,'icon',false,'Действия со сборкой')}</div></div>
- <div class="tabs">${[['overview','Обзор'],['content','Контент'],['settings','Настройки']].map(([k,t])=>`<button ${attr('tab',k)} aria-current="${s.tab===k}">${t}</button>`).join('')}</div>
+ <div class="tabs">${[['overview','Обзор'],['content','Контент'],['settings','Настройки']].map(([k,t])=>`<button type="button" ${attr('tab',k)} aria-current="${s.tab===k}">${t}<span class="tab-indicator" aria-hidden="true" ${s.tab===k?'':'hidden'}></span></button>`).join('')}</div>
  ${s.tab==='content'?content(p):s.tab==='settings'?settings:overview}</section>`;
 }
 function settings(){
@@ -523,6 +523,26 @@ function render(animate=false){
   stageAvatar=new AvatarView($('#avatar'),s.avatar);stageAvatar.walk(motionAllowed()&&s.walking);
   previewLook(stageAvatar,s.look);
  }
+}
+async function switchBuildTab(key){
+ const changed=s.tab!==key;
+ const previous=$('.tabs button[aria-current=true] .tab-indicator',main)?.getBoundingClientRect();
+ const keepFocus=Boolean(document.activeElement?.closest('.tabs'));
+ s.tab=key;render();
+ const active=$('.tabs button[aria-current=true]',main);
+ if(keepFocus)active?.focus({preventScroll:true});
+ if(changed){
+  main.firstElementChild?.classList.add('tab-enter');
+  const marker=active&&$('.tab-indicator',active);
+  const next=marker?.getBoundingClientRect();
+  if(motionAllowed()&&previous?.width&&next?.width){
+   marker.animate([
+    {transform:`translateX(${previous.left-next.left}px) scaleX(${previous.width/next.width})`},
+    {transform:'none'},
+   ],{duration:225,easing:'cubic-bezier(.16, 1, .3, 1)'});
+  }
+ }
+ if(key==='content')await reloadMods();
 }
 async function navigate(route,id=null,push=true){
  if(route==='detail'&&!by(id)){route='home';id=null;}
@@ -1086,9 +1106,10 @@ function positionMenu(){
   const viewport=main.getBoundingClientRect();
   if(bounds.bottom<viewport.top||bounds.top>viewport.bottom){closeMenu();return;}
  }
- const [x,y]=menuOffset||[bounds.width-menu.offsetWidth,bounds.height+7];
- menu.style.left=`${Math.max(8,Math.min(bounds.left+x,innerWidth-menu.offsetWidth-8))}px`;
- menu.style.top=`${Math.max(8,Math.min(bounds.top+y,innerHeight-menu.offsetHeight-8))}px`;
+ const {width,height}=menu.getBoundingClientRect();
+ const [x,y]=menuOffset||[bounds.width-width,bounds.height+7];
+ menu.style.left=`${alignOverlayPixel(bounds.left+x,8,innerWidth-width-8)}px`;
+ menu.style.top=`${alignOverlayPixel(bounds.top+y,8,innerHeight-height-8)}px`;
 }
 function openBuildMenu(key,anchor,x,y){
  const p=by(key);if(!p||dialog.open)return;
@@ -1137,7 +1158,7 @@ const actions={
  play:async identifier=>{await rpc('play',{identifier});await refresh();},
  playWithoutSkins:async identifier=>{await rpc('play',{identifier,skin_service:false});await refresh();},
  folder:identifier=>rpc('folder',{identifier}),modFolder:identifier=>rpc('folder',{identifier,mods:true}),
- tab:async key=>{s.tab=key;render();if(key==='content')await reloadMods();},
+ tab:switchBuildTab,
  search:()=>catalogLoad(),more:()=>catalogLoad(false),cancelSearch,project,
  cancelJob:async identifier=>{
   if(!identifier||s.activity.operation!==identifier||s.activity.cancelling)return;
