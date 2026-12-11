@@ -50,15 +50,16 @@ body { margin: 0; height: 100dvh; overflow: hidden; display: flex; flex-directio
 button, input, select { font: inherit }
 button { cursor: pointer; color: inherit; border: 0; background: none; user-select: none }
 button:disabled { cursor: default; opacity: .43 }
-button, input, select, summary { outline-offset: 3px }
+button, summary { outline-offset: 3px }
 :focus-visible { outline: 2px solid var(--focus) }
+:is(input, textarea, select, .select-trigger):focus-visible, .search:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
 input, select { min-width: 0; color: var(--fg) }
 input:not([type=checkbox]), select {
   height: var(--control-size); background: var(--base); border: 1px solid var(--border);
   border-radius: var(--radius-control); padding: 0 12px;
-}
-input:not([type=checkbox]):focus-visible, select:focus-visible {
-  outline: 2px solid var(--focus); outline-offset: 2px;
 }
 select { padding-right: 28px }
 input[type=checkbox] {
@@ -238,7 +239,6 @@ img { display: block; max-width: 100% }
 .search { height: var(--control-size); display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 80px; padding-left: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); background: #1b1c1f; color: var(--muted) }
 .search input { flex: 1; height: 100%; width: 100%; padding: 0 10px 0 0; border: 0; background: transparent; outline: 0 }
 .search input:focus-visible { outline: none }
-.search:focus-within { outline: 2px solid var(--focus); outline-offset: 2px }
 .search svg { width: 17px; height: 17px }
 .kicker { color: var(--green-text); font-size: 11px; font-weight: 760; letter-spacing: .12em; text-transform: uppercase }
 .surface { border-radius: var(--radius-panel); border: 1px solid transparent; background: var(--surface) }
@@ -833,7 +833,7 @@ dialog[open] .modal-title-wrap { animation: control-in var(--popover-motion) var
 @media (forced-colors: active) {
   input[type=checkbox] { appearance: auto; accent-color: auto }
   input[type=checkbox]::before { content: none }
-  input[type=checkbox]:focus-visible { outline-color: Highlight }
+  :is(input, textarea, select, .select-trigger):focus-visible, .search:focus-within { outline-color: Highlight }
 }
 .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after, .reduce-motion *::backdrop {
   animation: none !important; transition: none !important;

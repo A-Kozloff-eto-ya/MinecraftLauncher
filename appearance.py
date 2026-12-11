@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import tempfile
 from io import BytesIO
 from pathlib import Path
@@ -361,12 +362,17 @@ class AppearanceStore:
             config = read_json(config_path, None)
         except (OSError, ValueError):
             config = None
+        active_entries = [row for row in managed_entries.values() if row is not None]
+        if shared is not None:
+            AppearanceStore._restrict_skin_loader_sources(config_path, config, active_entries)
+            return
+
         has_config = isinstance(config, dict) and isinstance(config.get("loadlist"), list)
         if has_config:
             original = config["loadlist"]
             remaining = [row for row in original if not isinstance(row, dict)
-                         or row.get("name") not in (LOCAL_SOURCE_NAME, SHARED_SOURCE_NAME)]
-            new_list = [row for row in managed_entries.values() if row is not None] + remaining
+                         or row.get("name") not in managed_entries]
+            new_list = active_entries + remaining
             if new_list != original:
                 config["loadlist"] = new_list
                 write_json(config_path, config)
@@ -376,3 +382,29 @@ class AppearanceStore:
                 write_json(path, row)
             else:
                 path.unlink(missing_ok=True)
+
+    @staticmethod
+    def _restrict_skin_loader_sources(config_path, config, active_entries):
+        data_dir = config_path.parent
+        config = config if isinstance(config, dict) else {}
+        original = config.get("loadlist")
+        has_other_sources = not isinstance(original, list) or any(
+            not isinstance(row, dict) or row.get("name") not in (SHARED_SOURCE_NAME, LOCAL_SOURCE_NAME)
+            for row in original
+        )
+        # CustomSkinLoader imports both file types into loadlist on startup.
+        extra_files = [path for path in (data_dir / "ExtraList").glob("*")
+                       if path.suffix.lower() in {".json", ".txt"} and path.is_file()]
+        if extra_files or (has_other_sources and config_path.is_file()):
+            backup = Path(tempfile.mkdtemp(prefix="LauncherDisabledSources-", dir=data_dir))
+            if config_path.is_file():
+                shutil.copy2(config_path, backup / config_path.name)
+            if extra_files:
+                extra_backup = backup / "ExtraList"
+                extra_backup.mkdir()
+                for path in extra_files:
+                    path.rename(extra_backup / path.name)
+
+        if original != active_entries:
+            config["loadlist"] = active_entries
+            write_json(config_path, config)
