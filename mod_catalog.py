@@ -773,7 +773,7 @@ class ModCatalog:
             selected = [choice.get() for choice in choices]
             confirmed = True
             form.window.destroy()
-            self.app.start_job("Импорт модов и настроек…", lambda: plan.apply(selected), finish)
+            self.app.start_job("Импорт модов и настроек…", lambda: self.app.protected(plan.profile, lambda: plan.apply(selected)), finish)
 
         def cancel(event):
             if event.widget is form.window and not confirmed:
@@ -816,9 +816,9 @@ class ModCatalog:
 
             def submit():
                 form.window.destroy()
-                self.app.start_job("Установка мода…", lambda: self.api.toggle(
+                self.app.start_job("Установка мода…", lambda: self.app.protected(profile, lambda: self.api.toggle(
                     profile, changes, plan, self.app.callbacks()["setStatus"],
-                ), done)
+                )), done)
 
             form.actions("Установить", submit)
 
@@ -839,9 +839,9 @@ class ModCatalog:
                 self.app.status.set("Состояние модов сохранено.")
 
             def apply():
-                self.app.start_job(f"{action} моды…", lambda: self.api.toggle(
+                self.app.start_job(f"{action} моды…", lambda: self.app.protected(profile, lambda: self.api.toggle(
                     profile, changes, plan, self.app.callbacks()["setStatus"],
-                ), finish)
+                )), finish)
 
             if len(changes) > 1 or resolved:
                 names = "\n".join(target.name.removesuffix(".disabled") for _, target in changes)
@@ -863,7 +863,7 @@ class ModCatalog:
             self.app.status.set("Мод удалён из выбранного профиля.")
 
         def remove():
-            self.app.start_job("Удаление мода…", lambda: self.api.remove(profile, filename), done)
+            self.app.start_job("Удаление мода…", lambda: self.app.protected(profile, lambda: self.api.remove(profile, filename)), done)
 
         show_dialog(self.app.root, "Удалить мод", f"Удалить {filename} из профиля?", accept="Удалить",
                     on_accept=remove, destructive=True)

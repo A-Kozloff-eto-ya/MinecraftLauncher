@@ -17,6 +17,32 @@ class Operation:
         self.id = uuid4().hex
         self._lock = Lock()
         self._state = "working"
+        self._files = {}
+        self._received = self._completed = 0
+
+    def transfers(self):
+        with self._lock:
+            return dict(bytes=self._received, completed=self._completed,
+                        files=[item.copy() for item in self._files.values()])
+
+    @contextmanager
+    def transfer(self, name, size):
+        token = object()
+        row = dict(name=name, total=size, bytes=0)
+        with self._lock:
+            self._files[token] = row
+
+        def add(count):
+            with self._lock:
+                row["bytes"] += count
+                self._received += count
+        try:
+            yield add
+            with self._lock:
+                self._completed += 1
+        finally:
+            with self._lock:
+                self._files.pop(token, None)
 
     def state(self):
         with self._lock:
@@ -55,6 +81,16 @@ def operation_context(operation):
         yield
     finally:
         _operation.reset(token)
+
+
+@contextmanager
+def transfer(name, size=None):
+    operation = _operation.get()
+    if operation is None:
+        yield lambda count: None
+    else:
+        with operation.transfer(name, size) as add:
+            yield add
 
 
 def checkpoint():

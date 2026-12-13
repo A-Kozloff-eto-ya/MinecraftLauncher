@@ -2,16 +2,18 @@
 import hashlib
 import lzma
 import os
+import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from functools import lru_cache
+from importlib.metadata import version
 from pathlib import Path
 from threading import BoundedSemaphore
 
 import requests
 
-from operation import checked_chunks, checkpoint, stream_digest
+from operation import OperationCancelled, checked_chunks, checkpoint, stream_digest, transfer
 
 
 WORKERS = max(1, min(4, (os.cpu_count() or 2) // 2))
@@ -39,6 +41,33 @@ class DownloadPool(ThreadPoolExecutor):
     def __exit__(self, exc_type, exc, traceback):
         self.shutdown(wait=True, cancel_futures=exc_type is not None)
         return False
+
+
+class InstallerProcess:
+    """Watch only Java installer processes owned by the active job."""
+    PIPE = subprocess.PIPE
+
+    @staticmethod
+    def run(command, *, check=False, **kwargs):
+        checkpoint()
+        with subprocess.Popen(command, **kwargs) as process:
+            try:
+                while True:
+                    checkpoint()
+                    try:
+                        stdout, stderr = process.communicate(timeout=0.2)
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+            except OperationCancelled:
+                if process.poll() is None:
+                    process.terminate()
+                process.communicate()
+                raise
+            result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+            if check:
+                result.check_returncode()
+            return result
 
 
 class InstallerSession(requests.Session):
@@ -94,12 +123,13 @@ def download_file(url, path, callback=None, sha1=None, lzma_compressed=False,
         digest = hashlib.sha1(usedforsecurity=False) if sha1 is not None else None
         try:
             def write(source, output):
-                for chunk in checked_chunks(source, 256 * 1024):
+                for chunk in checked_chunks(source, 64 * 1024):
                     if digest is not None:
                         digest.update(chunk)
                     output.write(chunk)
+                    received(len(chunk))
 
-            with os.fdopen(fd, "wb") as output:
+            with os.fdopen(fd, "wb") as output, transfer(target.name) as received:
                 if lzma_compressed:
                     with lzma.LZMAFile(response.raw) as decoded:
                         write(decoded, output)
@@ -117,13 +147,20 @@ def download_file(url, path, callback=None, sha1=None, lzma_compressed=False,
 @lru_cache(maxsize=1)
 def limit_installer_io():
     # Version 8.0 does not expose a worker limit through install_minecraft_version().
+    if version("minecraft-launcher-lib") != "8.0":
+        raise RuntimeError("Для этого адаптера нужна minecraft-launcher-lib 8.0. Обнови зависимости из requirements.txt.")
     from minecraft_launcher_lib import _helper, install, runtime
     from minecraft_launcher_lib.mod_loader import _fabric, _forge, _neoforge, _quilt
 
+    targets = (_helper, install, runtime, _fabric, _forge, _neoforge, _quilt)
+    if not all(hasattr(module, "download_file") for module in targets):
+        raise RuntimeError("Изменился интерфейс загрузки minecraft-launcher-lib. Проверь версию библиотеки.")
     bounded_requests = InstallerRequests()
     for module in (install, runtime):
         module.ThreadPoolExecutor = DownloadPool
     for module in (_helper, install, runtime):
         module.requests = bounded_requests
-    for module in (_helper, install, runtime, _fabric, _forge, _neoforge, _quilt):
+    for module in (_fabric, _forge, _neoforge, _quilt):
+        module.subprocess = InstallerProcess
+    for module in targets:
         module.download_file = download_file

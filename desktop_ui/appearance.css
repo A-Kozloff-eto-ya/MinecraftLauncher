@@ -1,0 +1,91 @@
+.skin-layout { display: grid; align-items: start; grid-template-columns: clamp(270px, 30cqw, 352px) minmax(0,1fr); gap: var(--space-5) }
+.skin-stage { position: sticky; top: var(--space-4); min-width: 0; overflow: hidden }
+.skin-scene {
+  display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; gap: var(--space-2); margin: 10px 0 0; border-radius: var(--radius-control); padding: var(--space-3) var(--space-2);
+  --art: linear-gradient(180deg, #0f191dac, #15242772 48%, var(--surface) 98%),
+         url("covers/14.webp") center / cover;
+}
+.skin-stage-top { width: 100%; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2) }
+.skin-stage-top .btn[aria-pressed=true] { color: var(--green-text); background: var(--green-bg) }
+.avatar-tools { flex: none; gap: 4px }
+.avatar-tools .btn.icon { width: 34px; min-height: 34px; flex-basis: 34px }
+.walk-control { gap: 5px }
+.walk-control svg { width: 15px; height: 15px }
+.skin-nickname { border: 1px solid #ffffff15; border-radius: 7px; padding: 5px 8px; background: #171d1acc; font-size: 13px; font-weight: 650 }
+.avatar-viewport { position: relative; width: 100%; height: clamp(182px, 35vh, 336px); perspective: 780px; overflow: hidden; border-radius: 12px; cursor: grab; touch-action: none; user-select: none; isolation: isolate }
+.avatar-viewport:focus-visible { outline-offset: -2px }
+.avatar-viewport:active { cursor: grabbing }
+.avatar-viewport::before {
+  content: ""; position: absolute; width: 66%; height: 19%; inset: auto 17% 1.5%; pointer-events: none;
+  background: radial-gradient(ellipse at center,#101a16dd 0,#121d18a8 28%,transparent 69%);
+}
+.voxel-placeholder { position: absolute; inset: 20% 27%; width: 46%; height: 60%; opacity: .48; object-fit: contain; pointer-events: none }
+.avatar-viewport[data-ready=true] .voxel-placeholder { visibility: hidden }
+.voxel-zoom,.voxel-camera,.voxel-model,.voxel-joint,.voxel-part,.voxel-box { position: absolute; transform-style: preserve-3d; pointer-events: none }
+.voxel-zoom,.voxel-camera { inset: 0 }
+.voxel-zoom { z-index: 1 }
+.voxel-model { top: 48%; left: 50%; width: 0; height: 0 }
+.voxel-joint,.voxel-part,.voxel-box { top: 0; left: 0; width: 0; height: 0 }
+.voxel-face { position: absolute; top: 0; left: 0; transform-origin: 0 0; backface-visibility: hidden }
+.voxel-pixels { display: block; width: 100%; height: 100%; background-image: var(--skin-image); background-repeat: no-repeat; image-rendering: pixelated }
+.cape-pixels { background-image: var(--cape-image) }
+.voxel-cape { transform: rotateX(-15deg) }
+.avatar-viewport[data-walking=true] .voxel-model { animation: avatar-bob .48s ease-in-out infinite }
+.avatar-viewport[data-walking=true] :is(.voxel-arm-left,.voxel-arm-right,.voxel-leg-left,.voxel-leg-right) { --swing: 30deg; animation: avatar-stride .96s ease-in-out infinite }
+.avatar-viewport[data-walking=true] :is(.voxel-leg-left,.voxel-leg-right) { --swing: 35deg }
+.avatar-viewport[data-walking=true] :is(.voxel-arm-left,.voxel-leg-right) { animation-delay: -.48s }
+.avatar-viewport[data-walking=true] .voxel-cape { animation: avatar-cape .96s ease-in-out infinite }
+.avatar-viewport:not([data-visible=true]) *, body:has(dialog[open]) #avatar * { animation-play-state: paused !important }
+@keyframes avatar-stride { 0%,100% { transform: rotateX(var(--swing)) } 50% { transform: rotateX(calc(0deg - var(--swing))) } }
+@keyframes avatar-bob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-5px) } }
+@keyframes avatar-cape { 0%,100% { transform: rotateX(-22deg) } 50% { transform: rotateX(-31deg) } }
+.skin-stage p { color: var(--muted); font-size: 13px }
+.skin-scene p { text-align: center }
+.skin-info { display: grid; gap: var(--space-3); padding: var(--space-4) }
+.sync-note, .runtime-info code { overflow-wrap: anywhere; color: var(--muted); line-height: 1.45 }
+.skin-stage { max-height: calc(100dvh - var(--title-height) - 32px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #47545c transparent; scrollbar-gutter: stable both-edges }
+.skin-stage .skin-info { padding-inline: var(--space-2) }
+@media (max-height: 680px) {
+  .skin-stage .skin-scene { padding-block: 8px }
+  .skin-stage .skin-info { padding-block: 8px }
+}
+.look-label { display: grid; gap: 4px; overflow-wrap: anywhere }
+.look-actions { display: flex; flex-wrap: wrap; gap: 6px }
+.skin-build { margin: 0 var(--space-2); padding-block: var(--space-2) var(--space-3); border-top: 1px solid var(--line) }
+.skin-shelves { display: grid; gap: var(--space-5); min-width: 0 }
+.skin-shelf { padding: var(--space-4); min-width: 0; border-radius: var(--radius-panel); background: var(--surface); border: 1px solid var(--line) }
+.shelf-title { display: flex; gap: var(--space-3); justify-content: space-between; align-items: flex-start; margin-bottom: var(--space-4) }
+.shelf-title p { margin-top: 4px; color: var(--muted); font-size: 13px }
+.skin-count { color: var(--muted); font-size: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); padding: 3px 8px }
+.skin-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,130px),1fr)); gap: var(--space-3) }
+.skin-tile {
+  position: relative; display: grid; grid-template-columns: minmax(0,1fr); align-content: start; min-width: 0; text-align: left;
+  padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--raised);
+  transition: border-color var(--fast), background-color var(--fast), translate var(--popover-motion) var(--ease-out);
+}
+.skin-tile:not(:disabled):hover { background: var(--control); border-color: var(--overlay-edge); translate: 0 -2px }
+.skin-tile:not(:disabled):active { translate: none }
+.skin-tile[aria-pressed=true]:not(:disabled) { border-color: var(--green); background: var(--green-bg) }
+.skin-art {
+  display: grid; place-items: center; aspect-ratio: 1.12; min-width: 0; overflow: hidden;
+  --art: radial-gradient(ellipse at 50% 75%, #364048, transparent 75%), linear-gradient(145deg,#20282e,#283238);
+}
+.skin-tile[aria-pressed=true] .skin-art { --art: radial-gradient(ellipse at 50% 90%, #337650, #244637 85%) }
+.skin-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: center bottom; user-select: none }
+.skin-tile-name { display: block; min-width: 0; min-height: 36px; padding: 9px 10px; font-size: 13px; font-weight: 680 }
+.skin-equipped { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; background: var(--green); color: var(--ink) }
+.skin-equipped svg { width: 15px; height: 15px }
+.skin-add { border-style: dashed }
+.skin-add .skin-art { grid-template-rows: auto auto; align-content: center; gap: var(--space-2); text-align: center; color: var(--muted); --art: var(--field) }
+.skin-add-symbol { display: grid; place-items: center; width: 35px; height: 35px; border-radius: 10px; color: var(--green-text); background: var(--green-bg) }
+.skin-add small { font-size: 11px }
+.skin-editor { display: grid; grid-template-columns: minmax(140px,.8fr) minmax(0,1.2fr); gap: var(--space-5); align-items: start }
+.skin-editor-scene {
+  display: grid; place-items: center; padding: 8px;
+  --art: radial-gradient(ellipse,#315340,var(--field) 78%);
+}
+.skin-editor-scene .avatar-viewport { height: 220px }
+.skin-editor-scene p { padding: 6px 6px 3px; text-align: center; font-size: 12px }
+.skin-editor-fields { display: grid; gap: var(--space-4); min-width: 0 }
+.skin-editor-fields p { font-size: 13px }
+.spinner { width: 21px; height: 21px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--green); animation: spin .75s linear infinite }

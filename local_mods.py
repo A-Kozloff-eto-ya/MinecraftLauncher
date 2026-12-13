@@ -9,7 +9,7 @@ import tempfile
 import time
 import tomllib
 from uuid import uuid4
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile, is_zipfile
 
@@ -47,7 +47,7 @@ def read_mod(path):
 
             icon_name = None
             if "fabric.mod.json" in members:
-                meta = json.loads(read("fabric.mod.json"))
+                meta = json.loads(read("fabric.mod.json"), strict=False)
                 loaders = {"fabric"}
                 title = meta.get("name") or meta.get("id")
                 version = meta.get("version")
@@ -144,6 +144,19 @@ def compatibility(profile, mod):
     return "warn", "Совместимость по версии игры или загрузчику не подтверждена."
 
 
+def check_manifests(profile, incoming, *, preview=False, scan=False):
+    if profile.mods_dir.exists() and is_link(profile.mods_dir):
+        raise LauncherError("Папка модов является ссылкой.")
+    if profile.loader == "fabric":
+        from fabric_compat import FabricChecks
+        return FabricChecks(profile, None).check_import(incoming, preview=preview, scan=scan)
+    if profile.loader in ("forge", "neoforge"):
+        from forge_compat import check_forge
+        existing = {} if scan else {path.name: path for path in profile.mods_dir.glob("*.jar") if path.is_file()}
+        return check_forge(profile, existing | incoming, incoming, preview)
+    return {}
+
+
 class ModImport:
     def __init__(self, profile):
         self.profile = profile
@@ -200,11 +213,25 @@ class ModImport:
             state, reason = "ok", ""
         self.entries.append(ImportEntry(target, staged, state, reason, original_digest))
 
+    def check_dependencies(self, entries, *, preview=False):
+        incoming = {item.relative.name: item.staged for item in entries
+                    if item.state in {"ok", "warn"} and item.relative.parts[0] == "mods"
+                    and item.relative.suffix.casefold() == ".jar"}
+        if not incoming:
+            return
+        issues = check_manifests(self.profile, incoming, preview=preview)
+        if preview:
+            for index, entry in enumerate(entries):
+                if entry.staged == incoming.get(entry.relative.name) and entry.relative.name in issues:
+                    state, reason = issues[entry.relative.name]
+                    entries[index] = replace(entry, state=state, reason=reason)
+
     def apply(self, selection):
         selected = [(entry, replace_file) for entry, replace_file in zip(self.entries, selection)
                     if replace_file and entry.state in {"ok", "warn", "conflict"}]
         moved = []
         try:
+            self.check_dependencies([entry for entry, _ in selected])
             for index, (entry, _) in enumerate(selected):
                 checkpoint()
                 destination = self.profile.directory / entry.relative
@@ -298,6 +325,7 @@ def import_preview(profile: Profile, paths: list[Path], status) -> ModImport:
                 read_tar_entries(path, plan, status)
         if not plan.entries:
             raise LauncherError("В выбранных файлах нет модов и настроек.")
+        plan.check_dependencies(plan.entries, preview=True)
         return plan
     except Exception:
         plan.close()

@@ -200,7 +200,21 @@ class AvatarPage:
                 self.app.post(self.set_publication, "Публикация не завершена.")
                 raise
 
-        self.app.start_job("Публикация внешности…", publish, lambda _: self.set_publication(f"Внешность применена для {nickname}."))
+        key = self.store.consent_key(nickname)
+
+        def confirm():
+            self.app.saved_settings["skin_consent"] = key
+            self.app.save_settings()
+            self.app.start_job("Публикация внешности…", publish,
+                               lambda _: self.set_publication(f"Внешность применена для {nickname}."))
+
+        if self.app.saved_settings.get("skin_consent") == key:
+            confirm()
+        else:
+            show_dialog(self.app.root, "Опубликовать образ?",
+                        f"Ник {nickname}, скин и плащ будут доступны в общей галерее. "
+                        "Другие игроки смогут скачать PNG. При запуске игры изменения будут публиковаться автоматически.",
+                        accept="Опубликовать", on_accept=confirm)
 
     def set_publication(self, message):
         self.publication = message

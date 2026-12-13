@@ -102,14 +102,39 @@ def read_manifest(path):
     checkpoint()
     if len(payload) > MAX_MANIFEST:
         return None
-    data = json.loads(payload)
+    # Some working Fabric JARs contain literal newlines in their descriptions.
+    data = json.loads(payload, strict=False)
     if (not isinstance(data, dict) or data.get("schemaVersion") != 1 or
             data.get("environment", "*") not in {"*", "client"} or
             not isinstance(data.get("id"), str) or not MOD_ID.fullmatch(data["id"]) or
             not isinstance(data.get("version"), str) or not 1 <= len(data["version"]) <= 180 or
             any(not isinstance(data.get(key, {}), dict) for key in ("depends", "breaks", "conflicts"))):
         return None
-    return {key: data[key] for key in ("id", "name", "version", "depends", "breaks", "conflicts") if key in data}
+    fields = ("id", "name", "version", "depends", "breaks", "conflicts", "provides", "jars")
+    return {key: data[key] for key in fields if key in data}
+
+
+def nested_libraries(path, doc, budget, depth=0):
+    """Bound recursion, expanded bytes and entry count for embedded dependencies."""
+    from io import BytesIO
+    if not doc.get("jars"):
+        return
+    if depth >= 4 or not isinstance(doc["jars"], list):
+        raise ValueError
+    with ZipFile(path) as jar:
+        for entry in doc["jars"]:
+            checkpoint()
+            info = jar.getinfo(entry["file"])
+            budget[0] -= info.file_size
+            budget[1] -= 1
+            if min(budget) < 0:
+                raise ValueError
+            stream = BytesIO(jar.read(info))
+            child = read_manifest(stream)
+            if not child:
+                raise ValueError
+            yield child
+            yield from nested_libraries(stream, child, budget, depth+1)
 
 
 def compatible(dependent, pinned, candidate):
@@ -242,7 +267,69 @@ class FabricChecks:
             extra = f" и ещё {len(unreadable) - 3}" if len(unreadable) > 3 else ""
             self.notices.add(f"Не удалось прочитать правила Fabric для файлов: {items}{extra}.")
 
-    def _check_local_pairs(self, manifests, local, changed, paths, projects):
+    def check_import(self, incoming, *, preview=False, scan=False):
+        """Check the final active set, including other files in the same import."""
+        existing = {}
+        for path in (() if scan else self.profile.mods_dir.glob("*.jar")):
+            checkpoint()
+            if path.is_file():
+                existing[path.name] = self.local_manifest(path.name)
+        additions = {name: self._read(path) for name, path in incoming.items()}
+        full = existing | additions
+        docs = {name: doc for name, doc in full.items() if doc}
+        supplied = {"minecraft", "java", "fabricloader"}
+        uncertain = len(docs) != len(full)
+        nested = defaultdict(list)
+        budget = [128 * 1024**2, 1024]
+        for name, doc in docs.items():
+            supplied.add(doc["id"])
+            try:
+                for child in nested_libraries(incoming.get(name, self.profile.mods_dir / name), doc, budget):
+                    supplied.add(child["id"])
+                    nested[child["id"]].append(child["version"])
+                    if isinstance(child.get("provides"), list):
+                        supplied.update(x for x in child["provides"] if isinstance(x, str))
+            except (OSError, KeyError, TypeError, BadZipFile, RuntimeError, ValueError, EOFError):
+                uncertain = True
+            aliases = doc.get("provides")
+            if isinstance(aliases, list):
+                supplied.update(x for x in aliases if isinstance(x, str))
+
+        overridden = (self.profile.directory / "config" / "fabric_loader_dependencies.json").exists()
+        issues = {}
+        for name, doc in additions.items():
+            checkpoint()
+            if not doc:
+                issues[name] = ("warn", "Не удалось проверить правила Fabric.")
+                continue
+            if not overridden:
+                for dep, rule in doc.get("depends", {}).items():
+                    if dep in nested and all(matches(rule, ver) is False for ver in nested[dep]) and not any(
+                            other["id"] == dep for other in docs.values()):
+                        issues[name] = ("warn", f"Проверь версию вложенной библиотеки {dep} для {name}.")
+                missing = sorted(doc.get("depends", {}).keys() - supplied)
+                if missing:
+                    message = f"Для «{name}» не найдены зависимости Fabric: " + ", ".join(missing) + "."
+                    if uncertain:
+                        issues[name] = ("warn", message + " Проверь вложенные библиотеки.")
+                    else:
+                        issues[name] = ("block", message)
+            elif preview:
+                issues[name] = ("warn", "В сборке заданы особые правила зависимостей Fabric.")
+        if preview:
+            def note(message, first, second):
+                both_new = first in additions and second in additions
+                for name in (first, second):
+                    if name in additions and issues.get(name, (None,))[0] != "block":
+                        issues[name] = ("warn" if both_new else "block", message)
+            self._check_local_pairs(docs, set(additions), set(additions), {}, {}, report=note)
+            return issues
+        for state, reason in issues.values():
+            if state == "block":
+                raise LauncherError(reason)
+        self._check_local_pairs(docs, set(additions), set(additions), {k: k for k in docs}, {})
+
+    def _check_local_pairs(self, manifests, local, changed, paths, projects, *, report=None):
         by_id = defaultdict(list)
         for name, doc in manifests.items():
             by_id[doc["id"]].append(name)
@@ -255,14 +342,17 @@ class FabricChecks:
             return label.strip()[:120] if isinstance(label, str) and label.strip() else name
 
         def conflict(message, *names):
-            return ModFileConflict(message, files=(paths[name] for name in names if name in local),
-                                   projects=(projects[name] for name in names if name in projects))
+            if report:
+                report(message, *names)
+                return
+            raise ModFileConflict(message, files=(paths[name] for name in names if name in local),
+                                  projects=(projects[name] for name in names if name in projects))
 
         for name, doc in manifests.items():
             checkpoint()
             for other in by_id[doc["id"]]:
                 if name != other and (name in local or other in local) and (name in changed or other in changed):
-                    raise conflict(
+                    conflict(
                         f"Файлы «{name}» и «{other}» содержат один и тот же мод Fabric ({doc['id']}). Отключи или удали один из них.",
                         name, other,
                     )
@@ -280,7 +370,7 @@ class FabricChecks:
                             author = display_mod_version(doc["version"], self.profile)
                             version = display_mod_version(actual, self.profile)
                             action = "требует" if field == "depends" else "запрещает"
-                            raise conflict(
+                            conflict(
                                 f"«{title(name)}» ({author}) {action} «{title(other)}» версии {requirement}. Выбрана версия {version}.",
                                 name, other,
                             )

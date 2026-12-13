@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from concurrent.futures import FIRST_COMPLETED, wait
 import hashlib
+from game_io import DownloadPool
 import json
 import os
 import re
+import shutil
 import stat
 import tempfile
 from dataclasses import dataclass
@@ -135,6 +138,7 @@ def inspect_build(source: Path) -> BuildImport:
 
 
 def download_pack_file(entry, destination):
+    from operation import transfer
     expected = entry["hashes"]["sha512"].lower()
     last_error = "нет допустимого HTTPS-адреса"
     for url in entry["downloads"]:
@@ -147,8 +151,9 @@ def download_pack_file(entry, destination):
                     raise LauncherError("Перенаправление за пределы HTTPS.")
                 digest = hashlib.sha512()
                 received = 0
-                with destination.open("wb") as stream:
-                    for chunk in checked_chunks(response, 256 * 1024):
+                with destination.open("wb") as stream, transfer(destination.name, entry["fileSize"]) as add:
+                    for chunk in checked_chunks(response, 64 * 1024):
+                        add(len(chunk))
                         received += len(chunk)
                         if received > entry["fileSize"]:
                             raise LauncherError("Размер файла больше указанного.")
@@ -213,12 +218,29 @@ def import_build(store: BuildStore, preview: BuildImport, name: str, status) -> 
     current = inspect_build(preview.source)
     if current != preview:
         raise LauncherError("Архив изменился после предпросмотра. Выбери его заново.")
+    with ZipFile(preview.source) as archive:
+        required = sum(archive.getinfo(member).file_size for member, _, _ in preview.members)
+    required += sum(entry["fileSize"] for entry, _ in preview.downloads)
+    available = shutil.disk_usage(store.root).free
+    if available < required:
+        raise LauncherError(f"Недостаточно места для сборки. Нужно {required / 1024**3:.2f} ГБ, доступно {available / 1024**3:.2f} ГБ.")
     with store.stage(**{**preview.metadata, "name": name}) as (staged, created):
-        for entry, path in preview.downloads:
-            status(f"Загрузка {path.name}…")
-            target = staged.directory / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            download_pack_file(entry, target)
+        # Keep the pool bounded and finish every writer before cleaning up a cancelled stage.
+        if preview.downloads:
+            with DownloadPool(max_workers=4) as pool:
+                tasks = set()
+                for index, (entry, path) in enumerate(preview.downloads, 1):
+                    checkpoint()
+                    if len(tasks) == 4:
+                        completed, tasks = wait(tasks, return_when=FIRST_COMPLETED)
+                        for task in completed:
+                            task.result()
+                    status(f"Загрузка {index} из {len(preview.downloads)} · {path.name}…")
+                    target = staged.directory / path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    tasks.add(pool.submit(download_pack_file, entry, target))
+                for task in tasks:
+                    task.result()
         with ZipFile(preview.source) as archive:
             for member, path, checksum in preview.members:
                 if archive.getinfo(member).CRC != checksum:

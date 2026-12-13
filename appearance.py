@@ -213,6 +213,9 @@ class AppearanceStore:
         settings["model"] = model
         write_json(self.settings, settings)
 
+    def consent_key(self, nickname):
+        return (self.shared_source or {}).get("root", "") + "|" + nickname.casefold()
+
     def publish(self, nickname: str, status, *, force=False, timeout=30) -> None:
         if not self.shared_source:
             raise LauncherError("Сервис скинов ещё не подключён.")
@@ -224,7 +227,7 @@ class AppearanceStore:
         root = self.shared_source["root"]
         keys_path = self.directory / "publish-keys.json"
         keys = read_json(keys_path, {})
-        key_id = f"{root}|{nickname.casefold()}"
+        key_id = self.consent_key(nickname)
         states_path = self.directory / "published-textures.json"
         states = read_json(states_path, {})
         previous = states.get(key_id, {}) if key_id in keys else {}

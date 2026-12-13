@@ -30,11 +30,20 @@ DisableProgramGroupPage=yes
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[CustomMessages]
+russian.DeleteProfiles=Удалить папку сборок Minecraft вместе с мирами, модами и настройками?%n%n%1
+english.DeleteProfiles=Delete the Minecraft instances folder and its worlds, mods, and settings?%n%n%1
+russian.CloseProcessesFailed=Удаление остановлено. Сохрани мир, выйди из Minecraft и закрой лаунчер. Затем повтори удаление.
+english.CloseProcessesFailed=Uninstall stopped. Save your world, exit Minecraft and close the launcher, then uninstall again.
+russian.DeleteProfilesFailed=Не удалось полностью удалить папку сборок.%n%n%1
+english.DeleteProfilesFailed=Could not completely remove the instances folder.%n%n%1
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
 Source: "{#AppFiles}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "uninstall.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
 Type: files; Name: "{app}\_internal\assets\network-host-26.3-fabric.jar"
@@ -77,5 +86,121 @@ begin
       CloseHandle(LauncherProcess);
       if not Result then Log('The old launcher did not exit in time. No update was installed.');
     end;
+  end;
+end;
+
+function ProfilesDirectory: String;
+begin
+  Result := ExpandConstant('{localappdata}\MinecraftLauncher\profiles');
+end;
+
+function ProfilesPresent: Boolean;
+var
+  Item: TFindRec;
+begin
+  Result := False;
+  if FindFirst(AddBackslash(ProfilesDirectory) + '*', Item) then begin
+    try
+      repeat
+        if (Item.Name <> '.') and (Item.Name <> '..') then begin
+          Result := True;
+          Exit;
+        end;
+      until not FindNext(Item);
+    finally
+      FindClose(Item);
+    end;
+  end;
+end;
+
+function IsPlainDirectory(const Directory: String): Boolean;
+var
+  Item: TFindRec;
+begin
+  Result := False;
+  if FindFirst(Directory, Item) then begin
+    Result := (Item.Attributes and (FILE_ATTRIBUTE_DIRECTORY or FILE_ATTRIBUTE_REPARSE_POINT)) =
+      FILE_ATTRIBUTE_DIRECTORY;
+    FindClose(Item);
+  end;
+end;
+
+procedure PruneEmptyBundleDirectories(const Directory: String);
+var
+  Item: TFindRec;
+begin
+  if FindFirst(AddBackslash(Directory) + '*', Item) then begin
+    try
+      repeat
+        if (Item.Name <> '.') and (Item.Name <> '..') and
+            ((Item.Attributes and (FILE_ATTRIBUTE_DIRECTORY or FILE_ATTRIBUTE_REPARSE_POINT)) =
+              FILE_ATTRIBUTE_DIRECTORY) then
+          PruneEmptyBundleDirectories(AddBackslash(Directory) + Item.Name);
+      until not FindNext(Item);
+    finally
+      FindClose(Item);
+    end;
+  end;
+  RemoveDir(Directory);
+end;
+
+procedure RemoveObsoleteBundleFiles;
+var
+  BundleDirectory, LegacyRuntime: String;
+  Item: TFindRec;
+begin
+  BundleDirectory := ExpandConstant('{app}\_internal');
+  if not IsPlainDirectory(ExpandConstant('{app}')) or not IsPlainDirectory(BundleDirectory) then Exit;
+
+  LegacyRuntime := AddBackslash(BundleDirectory) + 'ucrtbase.dll';
+  if FindFirst(LegacyRuntime, Item) then begin
+    try
+      if (Item.Attributes and (FILE_ATTRIBUTE_DIRECTORY or FILE_ATTRIBUTE_REPARSE_POINT)) = 0 then begin
+        try
+          if GetSHA256OfFile(LegacyRuntime) = '3239227d27667ba20d10a880751924e5719de0078f9fce232d149d383f7681f6' then
+            if not DeleteFile(LegacyRuntime) then Log('Could not remove the legacy bundled ucrtbase.dll.');
+        except
+          Log('Could not check the legacy bundled ucrtbase.dll: ' + GetExceptionMessage);
+        end;
+      end;
+    finally
+      FindClose(Item);
+    end;
+  end;
+  PruneEmptyBundleDirectories(BundleDirectory);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Parameters, ErrorMessage: String;
+  ResultCode: Integer;
+begin
+  if CurUninstallStep = usPostUninstall then begin
+    RemoveObsoleteBundleFiles;
+    Exit;
+  end;
+  if CurUninstallStep <> usUninstall then Exit;
+
+  Parameters := ExpandConstant('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{app}\uninstall.ps1"' +
+    ' -InstallDirectory "{app}" -LocalAppData "{localappdata}"');
+  if not UninstallSilent and ProfilesPresent then
+    if SuppressibleMsgBox(FmtMessage(CustomMessage('DeleteProfiles'), [ProfilesDirectory]),
+        mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
+      Parameters := Parameters + ' -DeleteProfiles';
+
+  if not ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Parameters,
+      ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode, nil) then begin
+    Log(Format('Could not start uninstall cleanup (Windows error %d).', [ResultCode]));
+    ErrorMessage := CustomMessage('CloseProcessesFailed');
+  end else if ResultCode = 2 then begin
+    ErrorMessage := FmtMessage(CustomMessage('DeleteProfilesFailed'), [ProfilesDirectory]);
+  end else if ResultCode <> 0 then begin
+    ErrorMessage := CustomMessage('CloseProcessesFailed');
+  end;
+
+  if ErrorMessage <> '' then begin
+    Log(ErrorMessage);
+    if not UninstallSilent then SuppressibleMsgBox(ErrorMessage, mbError, MB_OK, IDOK);
+    Abort;
   end;
 end;

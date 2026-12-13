@@ -10,14 +10,17 @@ from launcher_core import LauncherError, safe_filename
 
 
 FORMATS = {
+    "cover": (".png", ".jpg", ".jpeg", ".webp"),
     "build_import": (".zip", ".mrpack"),
     "build_export": (".zip",),
     "mod_import": (".jar", ".zip", ".rar", ".7z"),
     "mod_export": (".zip",),
     "texture": (".png",),
     "java": (".exe",),
+    "prefs_import": (".json",),
+    "prefs_export": (".json",),
 }
-SAVE = {"build_export", "mod_export"}
+SAVE = {"build_export", "mod_export", "prefs_export"}
 
 
 def downloads():
@@ -84,8 +87,9 @@ def save_target(purpose, raw, filename):
     if purpose not in SAVE:
         raise LauncherError("Этот файл нельзя сохранить.")
     name = safe_filename(filename.strip())
-    if not name.casefold().endswith(".zip"):
-        name += ".zip"
+    suffix = FORMATS[purpose][0]
+    if not name.casefold().endswith(suffix):
+        name += suffix
     result = directory(raw) / name
     if result.is_dir():
         raise LauncherError("В этой папке уже есть каталог с таким именем.")
@@ -94,8 +98,8 @@ def save_target(purpose, raw, filename):
 
 def destination(purpose, raw, overwrite):
     path = Path(raw)
-    if not path.is_absolute() or path.suffix.casefold() != ".zip":
-        raise LauncherError("Укажи полный путь к ZIP-архиву.")
+    if not path.is_absolute() or purpose not in SAVE or path.suffix.casefold() not in FORMATS[purpose]:
+        raise LauncherError("Укажи полный путь к файлу подходящего формата.")
     result = save_target(purpose, str(path.parent), path.name)
     if result.exists() and not overwrite:
         raise LauncherError("Файл уже существует. Подтверди замену или выбери другое имя.")

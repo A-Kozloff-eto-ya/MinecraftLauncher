@@ -1,0 +1,61 @@
+@container (max-width: 610px) {
+  .skin-layout { grid-template-columns: minmax(0,1fr) }
+  .skin-stage { position: relative; top: 0 }
+  .page-head .row { flex-wrap: wrap; justify-content: flex-end }
+  .page-head .btn { padding-inline: 9px }
+  .feature .feature-content { max-width: 95% }
+  .installed-result { flex-wrap: wrap }
+  .installed-result .result-details { flex-basis: min(42%, 210px) }
+  .instance-hero { flex-wrap: wrap }
+  .instance-hero .detail-name { flex-basis: calc(100% - 82px) }
+  .instance-hero .detail-actions { margin-left: auto }
+}
+@container (max-width: 490px) {
+  .library-tools { flex-wrap: wrap }
+  .library-tools .search { flex-basis: 100% }
+  .library-tools select { max-width: 100%; flex: 1 }
+  .library-tools > .styled-select { flex: 1 }
+}
+@container (max-width: 640px) {
+  .catalog { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); gap: 9px }
+  .filters { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; padding: 10px }
+  .filters h3 { grid-column: 1 / -1; font-size: 14px }
+}
+@container (max-width: 435px) {
+  .catalog-result { grid-template-columns: 52px minmax(0,1fr); grid-template-rows: 103px 36px; block-size: 172px; row-gap: 5px }
+  .catalog-result > .btn { grid-column: 2; justify-self: end; width: auto; margin: 0 }
+}
+@media (max-height: 780px) {
+  .filters { padding: 12px; gap: 7px }
+  .filters .field { gap: 3px }
+  .filters h3 { font-size: 15px }
+  .filters .select-trigger { min-height: 34px; height: 34px; padding-block: 6px }
+  .catalog-page { padding-bottom: 12px }
+  .catalog-hero { padding: 12px 16px; margin-bottom: 12px }
+}
+@media (max-height: 700px) {
+  .skin-stage #avatar { height: clamp(150px, 28vh, 194px) }
+  .skin-scene { padding-block: 8px 12px }
+  .skin-info { gap: var(--space-2) }
+}
+@media (max-width: 540px) {
+  .modal-head { padding: 13px; gap: 8px }
+  .modal-body { padding: 13px }
+  .modal-footer { padding: 10px 13px }
+  .create-fields { grid-template-columns: minmax(0, 1fr) }
+  .file-picker { grid-template-columns: minmax(0,1fr) }
+  .skin-editor { grid-template-columns: minmax(0,1fr) }
+  .picker-places { display: flex; max-height: 55px }
+  .picker-place { width: auto; flex: none }
+}
+@media (forced-colors: active) {
+  input[type=checkbox] { appearance: auto; accent-color: auto }
+  input[type=checkbox]::before { content: none }
+  :is(input, textarea, select, .select-trigger):focus-visible, .search:focus-within { outline-color: Highlight }
+}
+.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after, .reduce-motion *::backdrop {
+  animation: none !important; transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, *::backdrop { animation: none !important; transition: none !important }
+}

@@ -20,7 +20,8 @@ from urllib.request import Request, urlopen
 import certifi
 import minecraft_launcher_lib as minecraft
 from game_io import limit_installer_io
-from operation import checked_chunks, checkpoint, finish_operation
+import metadata_store
+from operation import checked_chunks, checkpoint, finish_operation, transfer
 from launcher_version import VERSION
 
 
@@ -122,6 +123,8 @@ def write_json(path: Path, data) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             json.dump(data, stream, ensure_ascii=False, indent=2)
         temp.replace(path)
+        if metadata_store.managed(path) and metadata_store.valid(path, data):
+            metadata_store.backup(path)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -134,7 +137,7 @@ def get_url(url: str, *, timeout: float = 20, json_body=None):
         headers["Content-Type"] = "application/json"
         data = json.dumps(json_body).encode("utf-8")
     hostname = urlsplit(url).hostname
-    error_source = "каталог модов" if hostname in {"api.modrinth.com", "cdn.modrinth.com"} else hostname
+    error_source = "каталог" if hostname in {"api.modrinth.com", "cdn.modrinth.com"} else hostname
     try:
         return urlopen(Request(url, data=data, headers=headers), timeout=timeout, context=TLS_CONTEXT)
     except HTTPError as exc:
@@ -305,6 +308,7 @@ class Game:
 
     def install(self, profile: Profile, callbacks: dict, *, java_path="", repair=False) -> str:
         checkpoint()
+        custom_java = self.custom_java(java_path)
         base_version = profile.version
         if repair:
             self.remove_damaged_downloads(profile)
@@ -322,16 +326,29 @@ class Game:
                 receipt = {}
             loader_version = profile.loader_version or receipt.get("loader_version") or self.select_loader_version(base_version, profile.loader)
             runtime = read_json(self.version_json(base_version), {}).get("javaVersion", {}).get("component")
-            java = minecraft.runtime.get_executable_path(runtime, self.shared) if runtime else None
-            java = java or java_path or shutil.which("java")
+            java = custom_java
+            if not java and runtime:
+                java = minecraft.runtime.get_executable_path(runtime, self.shared)
+            java = java or shutil.which("java")
             if not java:
                 raise LauncherError("Для установки загрузчика выбери Java в общих настройках. Для старых версий обычно подходит Java 8.")
             callbacks["setStatus"](f"Установка {loader.get_name()} {loader_version}")
             for attempt in range(2):
                 try:
-                    launch_version = loader.install(
-                        base_version, self.shared, loader_version=loader_version, callback=callbacks, java=java,
-                    )
+                    if profile.loader == "neoforge":
+                        # minecraft-launcher-lib 8.0 maps 26.x to 1.26.x. Use the same
+                        # installer with the actual game/loader pair from NeoForge Maven.
+                        from minecraft_launcher_lib.mod_loader._neoforge import Neoforge
+                        if loader_version not in self.neoforge_versions().get(base_version, []):
+                            if loader_version not in self.neoforge_versions(refresh=True).get(base_version, []):
+                                raise LauncherError(f"NeoForge {loader_version} не подходит для Minecraft {base_version}.")
+                        adapter = Neoforge()
+                        adapter.install(base_version, str(self.shared), callbacks, str(java), loader_version)
+                        launch_version = adapter.get_installed_version(base_version, loader_version)
+                    else:
+                        launch_version = loader.install(
+                            base_version, self.shared, loader_version=loader_version, callback=callbacks, java=java,
+                        )
                     break
                 except minecraft.exceptions.InvalidChecksum:
                     if attempt:
@@ -344,6 +361,8 @@ class Game:
         return launch_version
 
     def remove_damaged_downloads(self, profile: Profile) -> None:
+        metadata_store.recover(profile.receipt)
+        metadata_store.recover(profile.mods_receipt)
         receipt = read_json(profile.receipt, {})
         target = receipt.get("launch_version") or profile.version
         official = next((item for item in self.cached_catalog() if item.get("id") == profile.version), {})
@@ -394,6 +413,15 @@ class Game:
                 path.unlink()
 
     @staticmethod
+    def custom_java(value):
+        if not value:
+            return None
+        path = Path(value)
+        if not path.is_absolute() or path.name.casefold() not in {"java.exe", "javaw.exe"} or not path.is_file():
+            raise LauncherError("Выбранная Java недоступна. Выбери java.exe или javaw.exe в настройках либо очисти путь для автоматического выбора.")
+        return str(path)
+
+    @staticmethod
     def validate_launch_settings(nickname: str, ram_mb: int) -> None:
         if not re.fullmatch(r"[A-Za-z0-9_]{3,16}", nickname):
             raise LauncherError("Ник должен содержать 3–16 латинских букв, цифр или знаков подчёркивания.")
@@ -403,6 +431,7 @@ class Game:
     def launch(self, profile: Profile, nickname: str, ram_mb: int, callbacks: dict, *,
                world: str | None = None, java_path=""):
         self.validate_launch_settings(nickname, ram_mb)
+        custom_java = self.custom_java(java_path)
         version = self.installed_version(profile) or self.install(profile, callbacks, java_path=java_path)
         player_hash = hashlib.md5(f"OfflinePlayer:{nickname}".encode(), usedforsecurity=False).digest()
         options = {
@@ -421,11 +450,14 @@ class Game:
         if quick_play:
             (profile.directory / "quickPlay" / "launcher-world.json").unlink(missing_ok=True)
             options.update(quickPlayPath="quickPlay/launcher-world.json", quickPlaySingleplayer=world)
+        if custom_java:
+            options["executablePath"] = custom_java
         command = minecraft.command.get_minecraft_command(version, self.shared, options)
-        if command[0] == "java":
-            if java_path:
-                command[0] = java_path
-            elif not shutil.which("java"):
+        if custom_java:
+            command[0] = custom_java
+        elif command[0] == "java":
+            command[0] = shutil.which("java")
+            if not command[0]:
                 raise LauncherError("Для этой версии выбери Java в настройках. Для старых версий обычно подходит Java 8.")
         log_path = profile.directory / "stdout.log"
         finish_operation()
@@ -434,6 +466,7 @@ class Game:
                 command, cwd=profile.directory, stdout=log, stderr=subprocess.STDOUT,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
+        self.last_launch = {"profile": profile.id, "java": str(command[0]), "loader": profile.loader, "version": version}
         return process, log_path, quick_play
 
     def quick_play_supported(self, profile: Profile) -> bool:
@@ -451,14 +484,22 @@ class Game:
 
 
 class Modrinth:
-    def search(self, profile: Profile, query: str, offset: int, limit: int = 20, *, sort: str | None = None) -> dict:
+    def search(self, profile: Profile, query: str, offset: int, limit: int = 20, *, sort: str | None = None, category="") -> dict:
         self.require_loader(profile)
-        if sort is not None and sort not in MODRINTH_SORTS:
-            raise LauncherError("Неизвестный порядок сортировки.")
         facets = [
             ["project_type:mod"], [f"categories:{profile.loader}"], [f"versions:{profile.version}"],
         ]
         facets.extend([[f"environment!={item}"] for item in sorted(SERVER_ENVIRONMENTS)])
+        return self.search_projects(facets, query, offset, limit, sort, category)
+
+    @staticmethod
+    def search_projects(facets, query, offset, limit, sort, category):
+        if sort is not None and sort not in MODRINTH_SORTS:
+            raise LauncherError("Неизвестный порядок сортировки.")
+        if category:
+            if not isinstance(category, str) or not re.fullmatch(r"[a-z0-9_+-]{1,48}", category):
+                raise LauncherError("Неизвестная категория.")
+            facets = [*facets, [f"categories:{category}"]]
         return fetch_json(
             f"{MODRINTH_API}/search", query=query, facets=json.dumps(facets), limit=limit,
             offset=offset, index=sort or ("relevance" if query else "downloads"),
@@ -492,8 +533,14 @@ class Modrinth:
                 and allowed)
 
     def installed(self, profile: Profile) -> dict:
+        try:
+            data = read_json(profile.mods_receipt, {})
+        except (ValueError, RecursionError):
+            data = None
+        if not metadata_store.valid(profile.mods_receipt, data):
+            raise LauncherError("Повреждён список модов. Открой «Обзор» и нажми «Проверить файлы».")
         return {
-            project_id: mod for project_id, mod in read_json(profile.mods_receipt, {}).items()
+            project_id: mod for project_id, mod in data.items()
             if self.file_path(profile, mod["filename"]).is_file()
         }
 
@@ -835,8 +882,9 @@ class Modrinth:
         expected = file["hashes"]["sha512"].lower()
         checksum = hashlib.sha512()
         size = 0
-        with get_url(url) as source, destination.open("wb") as target:
-            for chunk in checked_chunks(source, 256 * 1024):
+        with get_url(url) as source, destination.open("wb") as target, transfer(file.get("filename", destination.name), file["size"]) as received:
+            for chunk in checked_chunks(source, 64 * 1024):
+                received(len(chunk))
                 size += len(chunk)
                 if size > file["size"]:
                     raise LauncherError("Полученный файл больше указанного в каталоге.")

@@ -1,10 +1,10 @@
-"""Preview and replace tracked mods, with one persistent undo per build."""
+"""Preview and replace tracked mods, with persistent undo history per build."""
 from __future__ import annotations
 
 import re
 import shutil
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextvars import copy_context
 from datetime import datetime
 from itertools import islice
@@ -87,6 +87,55 @@ class ModVersionChanges:
         self.manifest_cache = manifest_cache
         self.history = profile.directory / ".launcher-mod-version-history"
         self.marker = self.history / "latest.json"
+        self.pending = self.history / "pending.json"
+
+    def recover(self):
+        """Undo interrupted moves unless the new marker was already committed."""
+        if not self.pending.is_file():
+            return False
+        ensure_plain(self.history)
+        ensure_plain(self.pending)
+        record = read_json(self.pending, None)
+        backup = self._bucket(record)
+        if record.get("undo"):
+            self._resume_undo(record)
+            return True
+        marker = self._read_marker()
+        if marker and marker.get("key") == record["key"]:
+            self.pending.unlink()
+            return False
+        directory = self.profile.mods_dir
+        active = inventory(directory)
+        originals = inventory(backup)
+        previous, staged = record["originals"], record["staged"]
+        ensure_plain(self.profile.mods_receipt)
+        if read_json(self.profile.mods_receipt, {}) not in (record["before"], record["after"]):
+            raise LauncherError("Список модов изменился после сбоя. Проверь резервную копию в папке сборки.")
+        replace = []
+        restore = []
+        for name in previous.keys() | staged.keys():
+            jar_name(name)
+            if name in previous and originals.get(name) == previous[name]:
+                restore.append(name)
+            elif name in previous and active.get(name) == previous[name]:
+                continue
+            elif name in previous:
+                raise LauncherError(f"Исходный файл «{name}» изменился. Автоматическое восстановление остановлено.")
+            if name in active:
+                if active[name] != staged.get(name):
+                    raise LauncherError(f"Файл «{name}» изменился после сбоя. Он сохранён без изменений.")
+                replace.append(name)
+        # Retain interrupted downloads. Repeating recovery after another crash is safe.
+        retained = backup / "interrupted"
+        ensure_plain(retained)
+        retained.mkdir(exist_ok=True)
+        for name in replace:
+            (directory / name).rename(retained / name)
+        for name in restore:
+            (backup / name).rename(directory / name)
+        write_json(self.profile.mods_receipt, record["before"])
+        self.pending.unlink()
+        return True
 
     def _installed(self, project):
         entry = self.api.installed(self.profile).get(project)
@@ -141,11 +190,15 @@ class ModVersionChanges:
         progress(done, len(installed))
         if installed:
             with ThreadPoolExecutor(max_workers=4) as pool:
-                while batch := list(islice(items, 4)):
+                jobs = {pool.submit(copy_context().run, find, pair) for pair in islice(items, 4)}
+                while jobs:
                     checkpoint()
-                    jobs = [pool.submit(copy_context().run, find, pair) for pair in batch]
-                    for job in jobs:
+                    completed, jobs = wait(jobs, timeout=.2, return_when=FIRST_COMPLETED)
+                    for job in completed:
+                        checkpoint()
                         row, missing, versions = job.result()
+                        if (pair := next(items, None)) is not None:
+                            jobs.add(pool.submit(copy_context().run, find, pair))
                         if catalog is not None:
                             catalog.update((item["id"], item) for item in versions)
                         if row:
@@ -154,6 +207,8 @@ class ModVersionChanges:
                             unavailable.append(missing)
                         done += 1
                         progress(done, len(installed))
+        rows.sort(key=lambda row: row["title"].casefold())
+        unavailable.sort(key=str.casefold)
         return {"updates": rows, "unavailable": unavailable, "local": local, "checked": done}
 
     def plan(self, project, version):
@@ -334,6 +389,7 @@ class ModVersionChanges:
         return None
 
     def apply(self, plan, status, progress=None):
+        self.recover()
         directory = self.profile.mods_dir
         if not self._state_matches(plan["before"], plan["inventory"]):
             raise LauncherError("Файлы сборки изменились. Проверь версии ещё раз.")
@@ -358,12 +414,20 @@ class ModVersionChanges:
                 status("Применяю изменения в сборке…")
                 record = {field: plan[field] for field in ("title", "old", "new", "versions", "removed", "added", "before", "after")}
                 record["key"] = key
+                record["date"] = int(datetime.now().timestamp())
+                if old_record and old_record.get("state") == plan["inventory"] and old_bucket.is_dir():
+                    write_json(backup / "previous.json", old_record)
+                for name, target in plan["switches"]:
+                    shutil.copy2(directory / name, stage / target)
+                write_json(self.pending, {
+                    "key": key, "before": plan["before"], "after": plan["after"],
+                    "originals": {name: plan["inventory"][name] for name in plan["removed"]},
+                    "staged": inventory(stage),
+                })
+                keep = True
                 try:
                     for name in plan["removed"]:
                         self._move(directory / name, backup / name, operations)
-                    for name, target in plan["switches"]:
-                        # The disabled file remains backed up for undo.
-                        shutil.copy2(backup / name, stage / target)
                     for name in plan["added"]:
                         self._move(stage / name, directory / name, operations)
                     record["state"] = inventory(directory)
@@ -374,13 +438,18 @@ class ModVersionChanges:
                     keep = True  # If restoring fails, leave the original files on disk.
                     self._reverse(operations)
                     write_json(self.profile.mods_receipt, plan["before"])
+                    self.pending.unlink()
                     keep = False
                     raise
+                self.pending.unlink()
         finally:
             if not keep:
                 shutil.rmtree(backup, ignore_errors=True)
-        if old_bucket:
-            shutil.rmtree(old_bucket, ignore_errors=True)
+        # Drop only the oldest linked snapshot, never an unknown directory.
+        chain = self._chain(limit=11)
+        if len(chain) > 10:
+            (self._bucket(chain[9]) / "previous.json").unlink(missing_ok=True)
+            shutil.rmtree(self._bucket(chain[10]), ignore_errors=True)
 
     @staticmethod
     def _move(src, dst, operations):
@@ -396,38 +465,96 @@ class ModVersionChanges:
                 raise LauncherError(f"Не удалось вернуть «{src.name}»: файл уже существует.")
             dst.rename(src)
 
-    def undo(self, status):
+    def _chain(self, limit=10):
+        result = []
         record = self._read_marker()
-        if not record:
-            raise LauncherError("Нет смены версии, которую можно откатить.")
+        seen = set()
+        while record and len(result) < limit:
+            folder = self._bucket(record)
+            if folder in seen or not folder.is_dir():
+                break
+            seen.add(folder)
+            result.append(record)
+            previous = folder / "previous.json"
+            ensure_plain(previous)
+            record = read_json(previous, None)
+        return result
+
+    def snapshots(self):
+        return [dict(key=r["key"], title=r["title"], date=r.get("date"), versions=r.get("versions", []),
+                     old=r["old"], new=r["new"]) for r in self._chain()]
+
+    def _resume_undo(self, journal):
+        """Finish a started undo in place. Each move can be replayed independently."""
+        backup = self._bucket(journal)
         directory = self.profile.mods_dir
-        backup = self._bucket(record)
-        removed, added = [jar_name(name) for name in record["removed"]], [jar_name(name) for name in record["added"]]
+        trash = backup / "undone"
+        ensure_plain(trash)
         ensure_plain(self.profile.mods_receipt)
         current = read_json(self.profile.mods_receipt, {})
-        before, after = record["before"], record["after"]
-        changed = {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
-        if inventory(directory) != record["state"] or any(current.get(key) != after.get(key) for key in changed):
-            raise LauncherError("Список или файлы модов изменились после обновления. Откат не будет их перезаписывать.")
-        restored = {key: entry for key, entry in current.items() if key not in changed}
-        restored.update((key, before[key]) for key in changed if key in before)
-        for name in removed:
-            ensure_plain(backup / name)
-            if not (backup / name).is_file():
-                raise LauncherError("В снимке не хватает исходного файла мода.")
-        status("Возвращаю прежние версии модов…")
-        with tempfile.TemporaryDirectory(prefix="mod-remove-", dir=self.profile.directory, ignore_cleanup_errors=True) as tmp:
-            finish_operation()
-            operations = []
-            try:
-                for name in added:
-                    self._move(directory / name, Path(tmp) / name, operations)
-                for name in removed:
-                    self._move(backup / name, directory / name, operations)
-                write_json(self.profile.mods_receipt, restored)
-                self.marker.unlink()
-            except Exception:
-                self._reverse(operations)
-                write_json(self.profile.mods_receipt, current)
-                raise
+        if current not in (journal["before"], journal["after"]):
+            raise LauncherError("Метаданные изменились во время отката.")
+        trash.mkdir(exist_ok=True)
+        active, moved, saved = inventory(directory), inventory(trash), inventory(backup)
+        for name, identity in journal["out"].items():
+            jar_name(name)
+            if moved.get(name) == identity:
+                continue
+            if name in moved or active.get(name) != identity:
+                raise LauncherError(f"Файл «{name}» изменился во время отката.")
+        for name, identity in journal["back"].items():
+            jar_name(name)
+            if active.get(name) == identity:
+                continue
+            if saved.get(name) != identity or (name in active and name not in journal["out"]):
+                raise LauncherError(f"Нельзя вернуть «{name}». Проверь копию модов.")
+        for name in journal["out"]:
+            if name not in moved:
+                self._move(directory / name, trash / name, [])
+        for name in journal["back"]:
+            if name in saved:
+                self._move(backup / name, directory / name, [])
+        write_json(self.profile.mods_receipt, journal["after"])
+        if journal["previous"]:
+            write_json(self.marker, journal["previous"])
+        else:
+            self.marker.unlink(missing_ok=True)
+        self.pending.unlink()
         shutil.rmtree(backup, ignore_errors=True)
+
+    def undo(self, status, key=None):
+        self.recover()
+        chain = self._chain()
+        if not chain:
+            raise LauncherError("Нет смены версии, которую можно откатить.")
+        if key is None:
+            key = chain[0]["key"]
+        if not any(item["key"] == key for item in chain):
+            raise LauncherError("Снимок устарел. Открой историю заново.")
+        directory = self.profile.mods_dir
+        ensure_plain(self.profile.mods_receipt)
+        current, state = read_json(self.profile.mods_receipt, {}), inventory(directory)
+        steps = []
+        for i, record in enumerate(chain):
+            before, after = record["before"], record["after"]
+            changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
+            if state != record["state"] or any(current.get(k) != after.get(k) for k in changed):
+                raise LauncherError("Список или файлы модов изменились после обновления. Откат не будет их перезаписывать.")
+            restored = {k: entry for k, entry in current.items() if k not in changed}
+            restored.update({k: before[k] for k in changed if k in before})
+            saved = inventory(self._bucket(record))
+            if any(jar_name(name) not in saved for name in record["removed"]):
+                raise LauncherError("В снимке не хватает исходного файла мода.")
+            out = {jar_name(name): state.pop(name) for name in record["added"]}
+            back = {name: saved[name] for name in record["removed"]}
+            state.update(back)
+            steps.append(dict(key=record["key"], undo=True, before=current, after=restored, out=out, back=back,
+                              previous=chain[i+1] if i+1 < len(chain) else None))
+            current = restored
+            if record["key"] == key:
+                break
+        status("Возвращаю прежние версии модов…")
+        finish_operation()
+        for step in steps:
+            write_json(self.pending, step)
+            self._resume_undo(step)

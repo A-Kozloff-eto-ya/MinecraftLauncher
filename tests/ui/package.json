@@ -1,0 +1,10 @@
+{
+  "name": "launcher-ui-tests",
+  "private": true,
+  "scripts": {
+    "test": "node browser_smoke.cjs && node update-ui-smoke.cjs && node mod-bulk-update-ui-smoke.cjs && node mod-version-ui-smoke.cjs && node mod-description-ui.cjs && node beta-dependency-ui.cjs && node novice-mod-ui-audit.cjs && node recovery.cjs && node tools.cjs && node catalog.cjs && node layout.cjs && node bridge.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

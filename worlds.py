@@ -122,6 +122,8 @@ def import_world(profile, world: World, name: str):
     with tempfile.TemporaryDirectory(prefix=".world-", dir=profile.directory) as tmp:
         staged = Path(tmp) / name
         copy_tree(world.directory, staged)
+        from operation import finish_operation
+        finish_operation()
         staged.rename(destination)
     return destination
 

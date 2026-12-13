@@ -6,7 +6,7 @@ import unittest
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 from fabric_compat import compatible, matches
 from launcher_core import LauncherError, Modrinth, ModVersionConflict, Profile, display_mod_version, write_json
@@ -20,11 +20,24 @@ def manifest(mod, version, **rules):
 def jar(data):
     stream = BytesIO()
     with ZipFile(stream, "w") as archive:
-        archive.writestr("fabric.mod.json", json.dumps(data))
+        # Use the same timestamp for separately created fixtures compared byte by byte.
+        archive.writestr(ZipInfo("fabric.mod.json"), json.dumps(data))
     return stream.getvalue()
 
 
 class FabricMetadataTest(unittest.TestCase):
+    def test_literal_newlines_in_fabric_description(self):
+        from fabric_compat import read_manifest
+        from local_mods import read_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "demo.jar"
+            doc = manifest("sample", "3.20.4", name="Sample", description="line one|line two",
+                           depends={"minecraft": "~1.21"})
+            with ZipFile(path, "w") as archive:
+                archive.writestr("fabric.mod.json", json.dumps(doc).replace("|", "\n"))
+            self.assertEqual(read_manifest(path)["depends"], doc["depends"])
+            self.assertEqual(read_mod(path).title, "Sample")
+
     def test_short_version_labels_keep_pre_release_and_remove_repeated_context(self):
         profile = Profile("26.3", "fabric", Path("."))
         self.assertEqual(display_mod_version("1.12.3+26.3-fabric", profile), "1.12.3")

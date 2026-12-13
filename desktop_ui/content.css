@@ -1,0 +1,154 @@
+.catalog-page { height: 100%; display: flex; flex-direction: column; padding-bottom: var(--space-4) }
+.filters { display: grid; min-width: 0; align-content: start; align-self: start; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface) }
+.filters label { margin: 0 }
+.filters { max-height: 100%; overflow-y: auto; scrollbar-width: thin; gap: 12px }
+.catalog-library { display: grid; gap: 8px; grid-template-columns: minmax(0,1fr) }
+.catalog-library .btn { justify-content: flex-start }
+.catalog-library h3:not(:first-child) { margin-top: 16px }
+.hide-installed [data-installed=true] { display: none }
+.hide-installed .result-list:not(:has([data-installed=false]))::before { content: "Все найденные моды установлены."; color: var(--muted) }
+.catalog { display: grid; grid-template-columns: clamp(250px, 24cqw, 292px) minmax(0,1fr); gap: var(--space-5); align-items: stretch; flex: 1 1 0; min-height: 0 }
+.catalog-content { --catalog-scrollbar: 8px; display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+.catalog-content > .toolbar, .catalog-results { scrollbar-gutter: stable }
+.catalog-content > .toolbar { overflow: hidden }
+.catalog-content > .toolbar :focus-visible { outline-offset: -2px }
+.catalog-results { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain }
+.catalog-content > .toolbar::-webkit-scrollbar, .catalog-results::-webkit-scrollbar { width: var(--catalog-scrollbar) }
+.catalog-results::-webkit-scrollbar-thumb { background: #494e55; border-left: 2px solid var(--base); border-radius: 6px }
+.catalog-results:focus-visible { outline-offset: -2px; border-radius: 10px }
+.catalog-results .catalog-tail { padding: 0 var(--space-2) var(--space-2); min-height: 38px; overflow-anchor: none }
+.catalog-sentinel { height: 1px; overflow-anchor: none }
+.filters { grid-template-columns: minmax(0,1fr) }
+.filters .select-trigger { border-radius: 10px; padding-inline: 12px; gap: 8px; background: #1b2126 }
+.filters .select-trigger[aria-expanded=true] { border-color: var(--green-text); background: var(--green-bg) }
+.filters #catalog-target + .select-trigger, .catalog-new { height: 58px; padding: 8px 11px }
+.catalog-new { display:flex; align-items:center; gap:10px; color:var(--green-text); border:1px dashed var(--border); border-radius:10px }
+.catalog-new svg { width:20px; height:20px }
+.catalog-select { padding: 8px; border-radius: 15px }
+.catalog-select .select-option { min-height: 40px; padding: 9px 12px; border-radius: 9px }
+.catalog-select .select-option[aria-selected=true]::after {
+  flex: 0 0 6px; height: 11px; border: solid currentColor; border-width: 0 2px 2px 0;
+  border-radius: 0; background: transparent; transform: translateY(-2px) rotate(45deg); margin-right: 5px;
+}
+.catalog-build-meta {
+  display: grid; min-width: 0; grid-template-columns: 34px minmax(0,1fr); align-items: center; gap: 10px;
+}
+.catalog-build-meta > span:last-child { min-width: 0; display: grid; gap: 3px }
+.catalog-build-meta strong { font-weight: 600; font-size: 14px; line-height: 18px }
+.catalog-build-meta small { color: var(--muted); font-size: 12px; line-height: 16px }
+.catalog-build-meta .instance-icon { width: 34px; height: 34px; border-radius: 9px }
+.catalog-build-meta .instance-icon svg { width: 19px; height: 19px }
+.catalog-hero {
+  flex: none; padding: var(--space-5) 28px; margin-bottom: var(--space-5); overflow: hidden; border-radius: var(--radius-window);
+  --art: linear-gradient(90deg, #091718fa, #0b1c20d9 32%, #0b1c2010 85%),
+         linear-gradient(0deg,#07131355,transparent), url("covers/8.webp") center 48% / cover;
+}
+.catalog-hero h1 { margin: 0 0 4px; font-size: 30px; letter-spacing: -.035em }
+.catalog-tabs { display: inline-flex; gap: 4px; flex-wrap: wrap; margin-top: 15px; padding: 4px; position: relative; border: 1px solid #ffffff24; background: #0c161ce6; border-radius: 14px }
+.catalog-tab {
+  display:inline-flex; align-items:center; justify-content:center; padding: 0 16px; height: 36px; border-radius: 10px;
+  color: #d7dfe3; gap: 9px; font-weight: 600; font-size: 14px; transition: background-color var(--fast), color var(--fast);
+}
+.catalog-tab svg { width: 17px; height: 17px }
+.catalog-tab:hover { background: #ffffff10 }
+.catalog-tab[aria-pressed=true] { background: #94efab; color: #102616 }
+@media (max-height: 740px) {
+  .catalog-hero { padding: 12px 16px; margin-bottom: 12px; display:flex; align-items:center; gap:18px; flex-wrap:wrap }
+  .catalog-hero p { display:none }
+  .catalog-hero h1 { font-size:23px; margin:0 }
+  .catalog-tabs { margin:0 }
+  .catalog-tab { padding-inline:12px }
+}
+.catalog-hero p { color: #d3dedc; font-size: 14px; position: relative }
+.result-list { display: grid; gap: var(--space-3); min-width: 0 }
+.result { padding: var(--space-3) var(--space-4); display: flex; align-items: center; gap: var(--space-3); min-width: 0; content-visibility: auto; contain-intrinsic-block-size: auto 64px }
+.result:hover { background-color: var(--panel); border-color: var(--border) }
+.result .mod-image { flex: none }
+.result-details { flex: 1; min-width: 0; display: grid; gap: 4px }
+.result-title { text-align: left; padding: 0; font-size: 16px; font-weight: 720; white-space: normal; overflow-wrap: anywhere }
+button.result-title:hover { color: var(--green-text) }
+.summary { color: var(--muted); font-size: 13px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; font-size: 12px; color: var(--muted) }
+.meta svg { width: 14px; height: 14px }
+.meta span { display: inline-flex; align-items: center; gap: 4px }
+.mod-image { width: 52px; height: 52px; display: grid; place-items: center; overflow: hidden; border-radius: var(--radius-control); background: var(--green-bg); color: var(--green-text); font-size: 22px; font-weight: 720 }
+.mod-image { position: relative; contain: paint }
+.mod-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; visibility: hidden }
+.mod-image.has-image img { visibility: visible }
+.mod-image.has-image .mod-initial { visibility: hidden }
+.result .btn { min-height: 36px; padding: 8px 14px; font-size: 13px }
+.result .btn.icon { width: 36px; flex-basis: 36px; padding:0 }
+.catalog-result {
+  display: grid; grid-template-columns: 52px minmax(0,1fr) 140px; align-items: start; column-gap: var(--space-4);
+  block-size: 132px; contain-intrinsic-block-size: none;
+}
+.catalog-result .result-details { grid-template-rows: 20px 16px 36px 16px; gap: 5px }
+.catalog-result .result-title { white-space: nowrap; line-height: 20px }
+.catalog-result .result-title:focus-visible { outline-offset: -2px; border-radius: 4px }
+.catalog-result .summary { line-height: 18px; overflow-wrap: anywhere }
+.catalog-result .meta { flex-wrap: nowrap; overflow: hidden }
+.catalog-result .meta > span:not(:first-child) { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.catalog-result .btn { width: 100%; margin-top: 8px }
+.catalog-tail,.mods-actions { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: var(--space-3); color: var(--muted); font-size: 13px }
+.catalog-tail { margin-top: var(--space-3) }
+.catalog-tail .spinner { width: 16px; height: 16px }
+.mods-pane.is-pinned { min-height: calc(100dvh - var(--title-height) - 20px) }
+.mods-controls { position: sticky; top: 0; z-index: 1; background: var(--base); padding: 10px 0 var(--space-4) }
+.mods-controls .toolbar { margin-bottom: var(--space-3) }
+.mod-options { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-2); padding:var(--space-2); background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-panel) }
+.mod-options .select-trigger { min-height:35px; padding:7px 13px; font-size:13px }
+.mods-actions { padding-right:4px; gap:var(--space-2) }
+#mod-count { font-variant-numeric:tabular-nums }
+.mod-state::before { content:""; width:6px; height:6px; background:var(--faint); border-radius:50% }
+.mod-state.enabled::before { background:var(--green) }
+.installed-result:has(.pick-mod:checked) { background:#192c26; border-color:#70e8a161 }
+.installed-result .meta { white-space:nowrap; overflow:hidden; flex-wrap:nowrap }
+.installed-result .result-title { white-space:nowrap }
+.installed-result .result-details { grid-template-columns:minmax(0,1fr) }
+
+.installed-result { gap: var(--space-4); contain-intrinsic-block-size: auto 62px }
+.mod-selection { display: grid; place-items: center; flex: none; width: 32px; height: 32px; cursor: pointer }
+.installed-result .mod-image { width: 44px; height: 44px }
+.mod-row-actions { justify-content: flex-end; gap: var(--space-2) }
+.mod-undo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3);
+  margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: 10px; color: var(--muted) }
+.mod-undo small { overflow-wrap: anywhere }
+.mod-version-summary > div:last-child { background: var(--green-bg); color: var(--green-text) }
+.mod-version-notes { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--base); border-radius: var(--radius-small); padding: var(--space-3); font-size: 13px }
+.mod-update-list, .mod-update-summary { display: grid; gap: var(--space-3) }
+.bulk-mod-picker { justify-content: space-between }
+.mod-update-card, .mod-update-summary li { display: grid; gap: var(--space-2); padding: var(--space-3);
+  border-radius: var(--radius-control); background: var(--base); overflow-wrap: anywhere }
+.mod-update-card { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); align-items: start; column-gap: var(--space-4) }
+.mod-update-identity { display: grid; gap: 5px }
+.mod-update-card > details { grid-column: 1 / -1 }
+@media (max-width: 620px) { .mod-update-card { grid-template-columns: minmax(0,1fr) } }
+.mod-update-summary { padding: 0; list-style: none }
+.mod-update-summary li > span, .mod-update-notes, .mod-update-skipped { color: var(--muted); font-size: 13px }
+.mod-update-notes summary, .mod-update-skipped summary { width: fit-content; cursor: pointer }
+.mod-update-notes p, .mod-update-skipped p { margin-top: var(--space-2) }
+.bulk-preflight { flex: 1 0 100%; display: grid; gap: 7px; color: var(--muted);
+  border: 1px solid transparent; border-radius: var(--radius-control); padding: 8px 11px; font-size: 13px; overflow-wrap: anywhere }
+.bulk-preflight[data-state=conflict] { border-color: #6b5039; background: #33291f; color: #efc99e }
+.bulk-preflight[data-state=ready] { color: var(--green-text) }
+.bulk-preflight-copy { display: grid; gap: 4px; max-height: min(112px, 20vh); overflow: auto; scrollbar-width: thin }
+.bulk-conflict-file code { color: var(--fg); font-size: .95em }
+.bulk-beta-note { color: #efc99e }
+.bulk-conflict-actions:empty { display: none }
+.bulk-conflict-actions { display: flex; flex-wrap: wrap; gap: 6px }
+.bulk-conflict-actions .btn { max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere }
+.bulk-conflict-columns { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); gap: 8px 18px }
+.bulk-conflict-columns > div, .mod-picker-identity { display: grid; gap: 3px }
+.bulk-conflict-columns > div > strong { color: var(--fg); font-size: 14px }
+.bulk-conflict-columns small { color: var(--muted) }
+.installed-result :is(button,input) { scroll-margin-top: var(--mod-header,180px) }
+.mod-conflict-jump {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-2); padding: 7px 10px; border: 1px solid #6b5039; border-radius: var(--radius-control); background: #33291f;
+}
+.mod-conflict-jump > div { min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere }
+.mod-conflict-jump small { color: #efc99e }
+.mod-conflict-jump strong { font-size: 13px }
+.installed-result[data-conflict-target] { border-color: #9b7655; background: #33291f }
+.installed-result[data-conflict-target] :is(.result-title,small) { overflow-wrap: anywhere; white-space: normal }

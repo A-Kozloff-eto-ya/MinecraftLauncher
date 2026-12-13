@@ -1,0 +1,15 @@
+.tool-list { display:grid; gap:10px; min-width:0 }
+.tool-row, .compare-row { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:14px; background:var(--field); border:1px solid var(--line); border-radius:var(--radius-control); overflow-wrap:anywhere }
+.tool-row>div:first-child { flex:1 1 190px; min-width:0; display:grid; gap:5px }
+.tool-row small, .compare-row { color:var(--muted); line-height:1.55 }
+.compare-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+.compare-row:first-child { color:var(--green-text); font-weight:600 }
+.build-tools { margin-top:var(--space-4); display:grid; gap:var(--space-4); grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr)) }
+
+.mod-filters { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0 }
+.mod-filters>div { max-width:100% }
+.mod-filters select { max-width:190px }
+@media (max-width:760px){
+ .mods-controls { position:static }
+ .fields { grid-template-columns:1fr }
+}

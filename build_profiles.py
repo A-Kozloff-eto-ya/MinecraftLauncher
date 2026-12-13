@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import metadata_store
 import os
 import shutil
 import stat
@@ -68,9 +69,13 @@ def copy_tree(source: Path, target: Path) -> None:
         raise LauncherError(f"Ожидалась обычная папка: {source}")
     target.mkdir(parents=True, exist_ok=True)
     for path in game_files(source):
+        if path.name == "session.lock":
+            continue
         destination = target / path.relative_to(source)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, destination)
+        with path.open("rb") as src, destination.open("wb") as dst:
+            copy_stream(src, dst)
+        shutil.copystat(path, destination)
 
 
 def remove_legacy_session(directory: Path) -> None:
@@ -111,7 +116,11 @@ class BuildStore:
                     remove_legacy_session(directory)
                 except (OSError, ValueError, TypeError, KeyError, LauncherError) as exc:
                     self.warn(directory, exc)
-                data = read_json(directory / BUILD_FILE, None)
+                build_path = directory / BUILD_FILE
+                if build_path.is_file() and metadata_store.backup_path(build_path).is_file():
+                    if message := metadata_store.recover(build_path):
+                        self.warn(directory, message)
+                data = read_json(build_path, None)
                 if data is None and legacy:
                     version, loader = legacy
                     receipt = read_json(directory / ".launcher-profile.json", {})
@@ -225,4 +234,40 @@ class BuildStore:
                 or directory.resolve() == self.root.resolve()
                 or read_json(directory / BUILD_FILE, {}).get("id") != profile.id):
             raise LauncherError("Папка сборки не совпадает с сохранённым профилем.")
-        shutil.rmtree(directory)
+        trash = self.root / ".trash"
+        trash.mkdir(exist_ok=True)
+        if is_link(trash):
+            raise LauncherError("Папка корзины не должна быть ссылкой.")
+        deleted = trash / profile.id
+        if deleted.exists():
+            raise LauncherError("В корзине уже есть сборка с таким идентификатором.")
+        directory.rename(deleted)
+
+    def deleted_profiles(self):
+        trash = self.root / ".trash"
+        if not trash.is_dir() or is_link(trash):
+            return {}
+        deleted = {}
+        for path in trash.iterdir():
+            try:
+                if not path.is_dir() or is_link(path) or is_link(path / BUILD_FILE):
+                    continue
+                profile = self.from_metadata(path, read_json(path / BUILD_FILE, {}))
+                if path.name == profile.id:
+                    deleted[profile.id] = profile
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, LauncherError) as exc:
+                self.warn(path, exc)
+        return deleted
+
+    def from_trash(self, identifier, *, purge=False):
+        profile = self.deleted_profiles().get(identifier)
+        if not profile:
+            raise LauncherError("Сборка не найдена в корзине.")
+        if purge:
+            shutil.rmtree(profile.directory)
+            return
+        target = self.root / profile.id
+        if target.exists() or target.is_symlink():
+            raise LauncherError("Невозможно восстановить сборку. Её папка уже существует.")
+        profile.directory.rename(target)
+        return replace(profile, directory=target)

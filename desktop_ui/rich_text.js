@@ -42,28 +42,33 @@ function safeLink(url, openLink) {
   return link;
 }
 
+// Apply only to visible text. Link destinations and image addresses stay intact.
+export function catalogText(value) {
+  return String(value ?? '').replace(/(?:https?:\/\/)?(?:[\w-]+\.)*modrinth\.com(?:\/[^\s<>"']*)?|modrinth|модринт(?:х)?/gi, 'Каталог');
+}
+
 export function summaryText(source) {
   const value = String(source ?? '').slice(0, 2048);
-  if (!/[<&]/.test(value)) return value;
+  if (!/[<&]/.test(value)) return catalogText(value);
   const template = document.createElement('template');
   template.innerHTML = value;
   for (const element of template.content.querySelectorAll([...hidden, 'iframe', 'embed', 'video'].join(','))) element.remove();
   for (const element of template.content.querySelectorAll('p,br,hr,div,li,dt,dd,h1,h2,h3,h4,h5,h6')) element.after(' ');
-  return template.content.textContent.replace(/\s+/g, ' ').trim();
+  return catalogText(template.content.textContent.replace(/\s+/g, ' ').trim());
 }
 
 export function renderRichText(destination, source, {base, openLink}) {
   const value = String(source ?? '').trim().slice(0, 150_000);
   const template = document.createElement('template');
   try { template.innerHTML = marked.parse(value, {gfm: true, breaks: true}); }
-  catch { destination.textContent = value; return; }
+  catch { destination.textContent = catalogText(value); return; }
   const fragment = document.createDocumentFragment();
   let remaining = 6000, pictures = 0;
 
   function copy(node, parent, depth) {
     if (--remaining < 0 || depth > 64) return;
     if (node.nodeType === Node.TEXT_NODE) {
-      parent.append(document.createTextNode(node.data));
+      parent.append(document.createTextNode(catalogText(node.data)));
       return;
     }
     if (node.nodeType !== Node.ELEMENT_NODE || node.namespaceURI !== HTML || hidden.has(node.localName)) return;
@@ -87,7 +92,7 @@ export function renderRichText(destination, source, {base, openLink}) {
 
     if (name === 'img') {
       const src = urlFor(node.getAttribute('src'), base, true);
-      const alt = node.getAttribute('alt') || 'Изображение из описания';
+      const alt = catalogText(node.getAttribute('alt')) || 'Изображение из описания';
       if (!src || ++pictures > 40) { parent.append(document.createTextNode(alt)); return; }
       element.alt = alt;
       element.loading = 'lazy';
@@ -105,7 +110,7 @@ export function renderRichText(destination, source, {base, openLink}) {
     }
     if (name === 'abbr' || name === 'a') {
       const title = node.getAttribute('title');
-      if (title) element.title = title.slice(0, 250);
+      if (title) element.title = catalogText(title.slice(0, 250));
     }
     if (name === 'center' || ['div','p'].includes(name) && node.getAttribute('align')?.toLowerCase() === 'center') {
       element.classList.add('rich-center');

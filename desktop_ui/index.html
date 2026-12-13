@@ -7,25 +7,34 @@
   <title>Minecraft Launcher</title>
   <link rel="icon" type="image/svg+xml" href="brand.svg">
   <link rel="stylesheet" href="launcher.css">
+  <link rel="stylesheet" href="content.css">
+  <link rel="stylesheet" href="appearance.css">
+  <link rel="stylesheet" href="tools.css">
+  <link rel="stylesheet" href="responsive.css">
+  <link rel="stylesheet" href="covers.css">
   <script type="module" src="launcher.js"></script>
 </head>
 <body>
   <header id="chrome" class="chrome">
     <button class="brand" id="brand" title="На главную"></button>
-    <div id="history" class="history"></div>
-    <div id="crumbs" class="crumbs"></div>
-    <div class="chrome-drag pywebview-drag-region" id="drag-area"></div>
-    <div id="activity" class="activity" role="status"></div>
-    <button type="button" class="btn cancel-job" data-do="cancelJob" data-cancel-job hidden>Отменить</button>
+    <nav id="sections" aria-label="Разделы"></nav>
+    <div class="title-space">
+      <div class="chrome-drag pywebview-drag-region" id="drag-area"></div>
+      <div class="job-strip" hidden>
+        <div id="activity" class="activity" role="status"></div>
+        <button type="button" class="btn cancel-job" data-do="cancelJob" data-cancel-job hidden>Отменить</button>
+      </div>
+    </div>
+    <div id="utilities"></div>
+    <button id="profile-button" popovertarget="profile-menu"></button>
+    <div id="profile-menu" popover="auto">
+      <div id="profile-tools"></div>
+      <div class="profile-builds" role="group" aria-label="Сборки"></div>
+    </div>
     <div id="window-controls" class="window-controls" aria-label="Управление окном"></div>
   </header>
-  <div class="frame">
-    <nav id="rail" class="rail" aria-label="Разделы"></nav>
-    <div class="workspace" id="workspace">
-      <main id="main" class="main" tabindex="-1" aria-label="Рабочая область"></main>
-      <aside id="side" class="side" aria-label="Профиль и быстрые действия"></aside>
-    </div>
-  </div>
+  <main id="main" class="main" tabindex="-1" aria-label="Рабочая область"></main>
+  <footer id="library-footer" class="lib-footer row" hidden></footer>
   <dialog id="dialog" aria-labelledby="modal-title"></dialog>
   <dialog id="update-dialog" aria-labelledby="update-title">
     <div class="update-layout">

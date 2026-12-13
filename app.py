@@ -50,6 +50,8 @@ class LauncherWindow:
         except (OSError, ValueError):
             logging.exception("Settings could not be loaded")
             settings = {}
+        self.saved_settings = settings if isinstance(settings, dict) else {}
+        settings = self.saved_settings
         self.events = queue.Queue()
         self.catalog = self.game.cached_catalog()
         self.loader_catalog = self.game.loader_catalog()
@@ -445,9 +447,20 @@ class LauncherWindow:
         pinned = self.game.select_loader_version(profile.version, profile.loader)
         return self.store.save(replace(profile, loader_version=pinned))
 
+    def protected(self, profile, action, reason="Перед изменением модов"):
+        from world_backups import WorldBackups
+        WorldBackups(self.game.data_dir).protect(profile, self.callbacks()["setStatus"], reason)
+        return action()
+
+    def build_java(self, profile):
+        paths = self.saved_settings.get("build_java")
+        if profile and isinstance(paths, dict) and isinstance(paths.get(profile.id), str):
+            return paths[profile.id]
+        return self.java_path.get()
+
     def install_game(self):
         profile = self.current_profile()
-        java = self.java_path.get()
+        java = self.build_java(profile)
         if not profile:
             return
 
@@ -488,7 +501,7 @@ class LauncherWindow:
         except (ValueError, LauncherError) as exc:
             show_dialog(self.root, "Настройки запуска", str(exc))
             return
-        java = self.java_path.get()
+        java = self.build_java(profile)
 
         def action():
             fixed = self.pin_profile(profile)
@@ -497,7 +510,10 @@ class LauncherWindow:
             runtime = fixed
             if self.appearance.shared_source:
                 try:
-                    self.appearance.publish(nickname, callbacks["setStatus"])
+                    if self.saved_settings.get("skin_consent") == self.appearance.consent_key(nickname):
+                        self.appearance.publish(nickname, callbacks["setStatus"])
+                    elif any(self.appearance.texture_path(k).is_file() for k in ("skin", "cape")):
+                        warnings.append("Подтверди публикацию в разделе «Персонаж».")
                 except SKIN_SETUP_ERRORS as exc:
                     logging.exception("Could not publish shared skins")
                     warnings.append(f"Внешность не опубликована. {exc}")
@@ -571,7 +587,7 @@ class LauncherWindow:
 
     def save_settings(self):
         try:
-            write_json(self.settings_path, {
+            write_json(self.settings_path, self.saved_settings | {
                 "selected_build": self.selected_id, "nickname": self.nickname.get(),
                 "memory": self.memory.get(), "java_path": self.java_path.get(),
                 "recent_builds": self.recent_builds,
@@ -590,9 +606,9 @@ class LauncherWindow:
         self.mods.previews.close()
         self.root.destroy()
 
-def main():
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(filename=DATA_DIR / "launcher.log", encoding="utf-8", level=logging.INFO,
+def main(data_dir=DATA_DIR):
+    data_dir.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(filename=data_dir / "launcher.log", encoding="utf-8", level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     try:
         root = TkinterDnD.Tk()
@@ -605,7 +621,7 @@ def main():
     artwork = PROJECT_DIR / "assets" / "launcher.ico"
     if artwork.is_file():
         root.iconbitmap(default=str(artwork))
-    with (DATA_DIR / ".launcher.lock").open("a+b") as lock:
+    with (data_dir / ".launcher.lock").open("a+b") as lock:
         try:
             lock.seek(0)
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
@@ -619,7 +635,7 @@ def main():
             button(panel, "Закрыть", root.destroy).pack()
             root.mainloop()
             return
-        app = LauncherWindow(root, DATA_DIR)
+        app = LauncherWindow(root, data_dir)
         if not app.catalog:
             root.after(100, lambda: app.refresh_catalog(quiet=True))
         root.mainloop()

@@ -54,6 +54,48 @@ class TestModVersioning(unittest.TestCase):
         self.download = download.start()
         self.addCleanup(download.stop)
 
+    def test_undo_recovers_after_interrupted_rename(self):
+        self.change.apply(self.change.plan("main", "new"), lambda _: None)
+        original = self.change._move
+        def crash(*args):
+            original(*args)
+            raise SystemExit
+        with patch.object(self.change, "_move", side_effect=crash), self.assertRaises(SystemExit):
+            self.change.undo(lambda _: None)
+        self.assertTrue(ModVersionChanges(self.profile, self.api).recover())
+        self.assertFalse(self.change.recover())
+        self.assertEqual(read_json(self.receipt, {}), self.previous)
+        self.assertEqual((self.mods / "old.jar").read_bytes(), b"old")
+
+    def test_select_earlier_update(self):
+        self.change.apply(self.change.plan("main", "new"), lambda _: None)
+        self.versions["second"] = build_version("main", "second", "second.jar")
+        self.change.apply(self.change.plan("main", "second"), lambda _: None)
+        history = self.change.snapshots()
+        self.assertEqual(len(history), 2)
+        self.change.undo(lambda _: None, history[-1]["key"])
+        self.assertEqual(self.change.snapshots(), [])
+        self.assertEqual(read_json(self.receipt, {}), self.previous)
+        self.assertEqual((self.mods / "old.jar").read_bytes(), b"old")
+
+    def test_interrupted_commit_recovers_on_reopen(self):
+        plan = self.change.plan("main", "new")
+        def crash(path, value):
+            if path == self.change.marker:
+                raise SystemExit()
+            write_json(path, value)
+        with patch("mod_versioning.write_json", side_effect=crash):
+            with self.assertRaises(SystemExit):
+                self.change.apply(plan, lambda _: None)
+        self.assertTrue(self.change.pending.exists())
+        self.assertTrue((self.mods / "new.jar").is_file())
+        reopened = ModVersionChanges(self.profile, self.api)
+        self.assertTrue(reopened.recover())
+        self.assertFalse(reopened.recover())
+        self.assertEqual((self.mods / "old.jar").read_bytes(), b"old")
+        self.assertFalse((self.mods / "new.jar").exists())
+        self.assertEqual(read_json(self.receipt, {}), self.previous)
+
     def test_select_release_or_beta_and_exclude_wrong_loader(self):
         self.versions["beta"] = build_version("main", "beta", "beta.jar", channel="beta")
         self.versions["wrong"] = build_version("main", "wrong", "wrong.jar", loader="forge")

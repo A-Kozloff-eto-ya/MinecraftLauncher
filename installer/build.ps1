@@ -4,27 +4,31 @@ param(
     [Parameter(Mandatory)]
     [string]$Compiler,
     [string]$OutputDirectory,
-    [string]$BuildDirectory
+    [string]$BuildDirectory,
+    [switch]$Verify
 )
 
 $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $compilerExe = (Get-Command $Compiler -CommandType Application).Source
-$buildDir = if ($BuildDirectory) { $BuildDirectory } else { Join-Path $project 'build\installer' }
-if (!$OutputDirectory) {
-    $OutputDirectory = Join-Path $project 'dist\installer'
-}
-
 $architecture = & $Python -c 'import platform; print(platform.machine().lower())'
 if ($LASTEXITCODE -ne 0 -or $architecture -ne 'amd64') {
     throw 'Build the installer with 64-bit x86 Python.'
 }
 Push-Location -LiteralPath $project
 try {
+    if ($Verify) {
+        & (Join-Path $project 'tests/check.ps1') -Python $Python
+    }
     $launcherVersion = & $Python -c 'from launcher_version import VERSION; print(VERSION)'
     if ($LASTEXITCODE -ne 0 -or $launcherVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid launcher version.' }
 } finally {
     Pop-Location
+}
+
+$buildDir = if ($BuildDirectory) { $BuildDirectory } else { Join-Path $project "build\installer\$launcherVersion" }
+if (!$OutputDirectory) {
+    $OutputDirectory = Join-Path $project "dist\installer\$launcherVersion"
 }
 
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null

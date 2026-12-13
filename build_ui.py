@@ -383,12 +383,13 @@ class BuildsPage:
 
     def delete(self, profile):
         def remove():
-            self.app.start_job("Удаление сборки…", lambda: self.app.store.delete(profile),
+            self.app.start_job("Удаление сборки…", lambda: self.app.protected(
+                profile, lambda: self.app.store.delete(profile), "Перед удалением сборки"),
                                lambda _: self.app.remove_build(profile))
 
         show_dialog(self.app.root, "Удалить сборку",
                     f"{profile.name}\n{profile.edition}\n\n"
-                    "Файлы и сохранения этой сборки будут удалены.", accept="Удалить", on_accept=remove, destructive=True)
+                    "Сборка перейдёт в корзину. Восстановить её можно в общих настройках нового интерфейса.", accept="В корзину", on_accept=remove, destructive=True)
 
     def open_export(self, profile):
         form = Form(self.app, "Экспортировать сборку")

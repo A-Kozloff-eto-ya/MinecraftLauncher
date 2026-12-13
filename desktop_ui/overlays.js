@@ -12,7 +12,7 @@ export function alignOverlayPixel(value,min=0,max=Infinity){
 export function closeSelect(restore=false){
  if(activeList)activeList(restore);
 }
-export function mountSelects(root){
+export function mountSelects(root,renderChoice){
  for(const select of root.querySelectorAll('select:not([data-enhanced])')){
   select.dataset.enhanced='';
   const label=select.getAttribute('aria-label')||select.labels[0]?.firstElementChild?.textContent||'Выбрать';
@@ -50,6 +50,7 @@ export function mountSelects(root){
    caption.textContent=select.selectedOptions[0]?.label||'Выбрать';
    trigger.disabled=select.disabled||!select.options.length;
    trigger.title=caption.textContent;
+   renderChoice?.(select,select.selectedOptions[0],caption);
   };
   new MutationObserver(sync).observe(select,{attributes:true,childList:true,subtree:true});
   select.addEventListener('change',sync);
@@ -59,7 +60,8 @@ export function mountSelects(root){
    if(trigger.getAttribute('aria-expanded')==='true'){closeSelect(true);return;}
    closeSelect();
    const panel=document.createElement('div');
-   panel.className='select-panel';
+   const catalog=Boolean(select.closest('.filters'));
+   panel.className=catalog?'select-panel catalog-select':'select-panel';
    panel.setAttribute('popover','manual');
    const list=document.createElement('div');
    list.className='select-options';
@@ -71,22 +73,25 @@ export function mountSelects(root){
    filter.className='select-filter';
    filter.placeholder='Поиск по списку';
    filter.setAttribute('aria-label','Поиск по списку');
-   if(select.options.length>15)panel.append(filter);
+   if(select.options.length>(catalog?8:15))panel.append(filter);
    panel.append(list);
    holder.append(panel);
-   let frame=0;
+   let frame=0, fullHeight=0;
    const position=()=>{
     if(!trigger.isConnected){close();return;}
     const r=trigger.getBoundingClientRect();
     const above=r.top, below=innerHeight-r.bottom;
-     panel.style.width=alignOverlayPixel(r.width,Math.min(172,innerWidth-16),innerWidth-16)+'px';
-     const needed=list.scrollHeight+panel.offsetHeight-list.offsetHeight;
+     const side=catalog&&innerWidth-r.right>=300;
+     panel.style.width=alignOverlayPixel(side?Math.max(r.width,288):r.width,Math.min(172,innerWidth-16),innerWidth-16)+'px';
+     // Keep the search box and opening direction fixed while the options shrink.
+     if(!filter.isConnected||!filter.value)fullHeight=list.scrollHeight+panel.offsetHeight-list.offsetHeight;
+     const needed=fullHeight;
      const up=below<Math.min(needed+13,265)&&above>below;
-     panel.classList.toggle('opens-up',up);
-     panel.style.maxHeight=Math.max(0,Math.min(338,(up?above:below)-13))+'px';
+     panel.style.maxHeight=Math.max(0,Math.min(side?400:338,side?innerHeight-16:(up?above:below)-13))+'px';
+     if(filter.isConnected)panel.style.height=needed+'px';
      const {width,height}=panel.getBoundingClientRect();
-     panel.style.left=alignOverlayPixel(r.left,8,innerWidth-width-8)+'px';
-     panel.style.top=alignOverlayPixel(up?r.top-height-5:r.bottom+5,8,innerHeight-height-8)+'px';
+     panel.style.left=alignOverlayPixel(side?r.right+8:r.left,8,innerWidth-width-8)+'px';
+     panel.style.top=alignOverlayPixel(side?r.top:up?r.top-height-5:r.bottom+5,8,innerHeight-height-8)+'px';
    };
    const schedulePosition=e=>{
     if(frame||e.type==='scroll'&&e.target instanceof Node&&panel.contains(e.target))return;
@@ -110,9 +115,9 @@ export function mountSelects(root){
      else panel.remove();
    }
    const outside=e=>{if(!holder.contains(e.target))close();};
-    function paint(enter=false){
+    function paint(){
     list.replaceChildren();
-     let group,index=0;
+     let group;
     for(const option of select.options){
      if(option.disabled||!fold(option.label).includes(fold(filter.value.trim())))continue;
      const next=option.parentElement.tagName==='OPTGROUP'?option.parentElement.label:null;
@@ -122,8 +127,8 @@ export function mountSelects(root){
      group=next;
      const row=document.createElement('button');
      row.type='button';row.className='select-option';row.textContent=option.label;
+     renderChoice?.(select,option,row);
      row.setAttribute('role','option');row.setAttribute('aria-selected',String(option.selected));
-      if(enter&&index<6)row.dataset.enter=String(index++);
      row.addEventListener('click',()=>{
       select.value=option.value;close(true);
       select.dispatchEvent(new Event('change',{bubbles:true}));
@@ -134,6 +139,14 @@ export function mountSelects(root){
      const empty=document.createElement('div');empty.className='select-group';empty.textContent='Ничего не найдено';list.append(empty);
     }
    }
+   function focusOption(row){
+    if(!row)return;
+    row.focus({preventScroll:true});
+    // Scroll only the popup list. Its trigger may sit in a dialog inside a scrolled page.
+    const box=row.getBoundingClientRect(),viewport=list.getBoundingClientRect();
+    if(box.top<viewport.top)list.scrollTop+=box.top-viewport.top;
+    else if(box.bottom>viewport.bottom)list.scrollTop+=box.bottom-viewport.bottom;
+   }
    const key=e=>{
     if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close(true);return;}
     if(e.key==='Tab'){close();return;}
@@ -143,18 +156,21 @@ export function mountSelects(root){
     if(!options.length)return;
     e.preventDefault();const i=options.indexOf(document.activeElement);
     const next=e.key==='Home'?0:e.key==='End'?options.length-1:e.key==='ArrowDown'?Math.min(options.length-1,i+1):Math.max(0,i-1);
-    options[next]?.focus();
+    focusOption(options[next]);
    };
-   filter.addEventListener('input',()=>{paint();position();});
+   filter.addEventListener('input',()=>{paint();list.scrollTop=0;});
    panel.addEventListener('keydown',key);
    activeList=close;
-    paint(true);panel.showPopover();position();
+    paint();panel.showPopover();position();
    trigger.setAttribute('aria-expanded','true');trigger.setAttribute('aria-controls',list.id);
     window.addEventListener('resize',schedulePosition,{passive:true});
     document.addEventListener('scroll',schedulePosition,{capture:true,passive:true});
    document.addEventListener('pointerdown',outside,true);
    if(filter.isConnected)filter.focus({preventScroll:true});
-   else (list.querySelector('[aria-selected=true]')||list.querySelector('[role=option]'))?.focus();
+   else {
+    const current=list.querySelector('[aria-selected=true]')||list.querySelector('[role=option]');
+    focusOption(current);
+   }
   }
   trigger.addEventListener('click',show);
   trigger.addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();show();}});
