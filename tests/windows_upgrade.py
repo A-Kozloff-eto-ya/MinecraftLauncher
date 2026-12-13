@@ -93,6 +93,13 @@ def run_application(case):
         raise
 
 
+def shortcut_icon(path, version):
+    if update.version_key(version) < (1, 5, 7):
+        return path
+    fingerprint = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    return path.with_name(f"launcher-{fingerprint}.ico")
+
+
 def compile_setups(case, compiler, previous):
     script = (ROOT / "installer/setup.iss").read_text("utf-8-sig")
     script = re.sub(r"(?m)^AppId=.*$", "AppId=" + case.name + "\nCreateUninstallRegKey=no\n"
@@ -102,12 +109,16 @@ def compile_setups(case, compiler, previous):
     restart = (f'Filename: "{Path(sys.executable).with_name("pythonw.exe")}"; '
                f'Parameters: """{Path(__file__).resolve()}"" restart ""{case}"""; '
                'Flags: nowait skipifnotsilent runasoriginaluser; Check: IsLauncherUpdate\n\n')
-    script = script[:script.index("[Icons]")] + "[Run]\n" + restart + script[script.index("[Code]"):]
-    assert "{localappdata}" not in script and "CreateUninstallRegKey=no" in script and "[Icons]" not in script
+    script = script.replace("{autodesktop}", str(case / "desktop")).replace("{autoprograms}", str(case / "programs"))
+    script = script[:script.index("[Run]")] + "[Run]\n" + restart + script[script.index("[Code]"):]
+    assert "{localappdata}" not in script and "CreateUninstallRegKey=no" in script
+    assert "{autodesktop}" not in script and "{autoprograms}" not in script and "[Icons]" in script
     iss = case / "test.iss"
-    iss.write_text(script, encoding="utf-8-sig")
     shutil.copyfile(ROOT / "installer/uninstall.ps1", case / "uninstall.ps1")
     for version in (previous, VERSION):
+        # Reproduce the unversioned .ico reference used by the original installer.
+        source = script if update.version_key(version) >= (1, 5, 7) else script.replace("{#IconPath}", r"{app}\_internal\assets\launcher.ico")
+        iss.write_text(source, encoding="utf-8-sig")
         folder = case / version
         folder.mkdir()
         subprocess.run([compiler, "/Q", f"/DAppFiles={payload(version)}", f"/DLauncherVersion={version}",
@@ -120,7 +131,28 @@ def check_case(case):
         raise ValueError(case)
 
 
-def exercise(previous, compiler):
+def launcher_link(path, customize=False):
+    """Read or customize only shortcuts in the disposable installation."""
+    check_case(path.parent.parent)
+    script = r"""
+    $ErrorActionPreference = 'Stop'
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:LAUNCHER_TEST_LINK)
+    if ($env:LAUNCHER_TEST_CUSTOM -eq 'yes') {
+        $link.Arguments = '--classic'
+        $link.Description = 'Upgrade test'
+        $link.Save()
+    }
+    $link | Select-Object TargetPath,IconLocation,Arguments,Description | ConvertTo-Json -Compress
+    """
+    assert path.is_file(), path
+    raw = subprocess.check_output(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                                  env={**os.environ, "LAUNCHER_TEST_LINK": str(path),
+                                       "LAUNCHER_TEST_CUSTOM": "yes" if customize else "no"},
+                                  creationflags=subprocess.CREATE_NO_WINDOW, timeout=15)
+    return json.loads(raw)
+
+
+def exercise(previous, compiler, deleted_desktop=False):
     case = BUILD / ("upgrade-" + uuid.uuid4().hex)
     check_case(case)
     case.mkdir()
@@ -129,10 +161,18 @@ def exercise(previous, compiler):
     data = case / "local/MinecraftLauncher"
     compile_setups(case, compiler, previous)
     subprocess.run([case / previous / update.INSTALLER_NAME, "/VERYSILENT", "/NORESTART",
-                    "/SUPPRESSMSGBOXES", f"/DIR={product}", f"/LOG={case / 'first.log'}"],
+                    "/SUPPRESSMSGBOXES", "/TASKS=desktopicon", f"/DIR={product}", f"/LOG={case / 'first.log'}"],
                    check=True, timeout=90)
     exe = product / update.APP_NAME
     assert exe.read_bytes() == (payload(previous) / exe.name).read_bytes()
+    links = [case / location / "Minecraft Launcher.lnk" for location in ("programs", "desktop")]
+    artwork = product / "_internal/assets/launcher.ico"
+    previous_icon = shortcut_icon(artwork, previous)
+    for path in links:
+        link = launcher_link(path, customize=True)
+        assert Path(link["IconLocation"].rsplit(",", 1)[0]) == previous_icon, link
+    if deleted_desktop:
+        links[-1].unlink()
     from desktop import Desktop
     data.mkdir(parents=True, exist_ok=True)
     (data / "settings.json").write_text('{"nickname":"TestUpgrade","auto_update":false}')
@@ -165,6 +205,18 @@ def exercise(previous, compiler):
         if source.is_file():
             assert source.read_bytes() == (product / source.relative_to(payload(VERSION))).read_bytes(), source
     preserved()
+    expected_icon = shortcut_icon(artwork, VERSION)
+    for path in links:
+        if deleted_desktop and path == links[-1]:
+            assert not path.exists(), "Deleted desktop shortcut was recreated"
+            continue
+        link = launcher_link(path)
+        assert Path(link["TargetPath"]) == exe and link["Arguments"] == "--classic", link
+        assert link["Description"] == "Upgrade test", link
+        icon = Path(link["IconLocation"].rsplit(",", 1)[0])
+        assert icon == expected_icon, link
+        assert icon.read_bytes() == artwork.read_bytes()
+    print("Shortcut refresh and arguments OK, removed desktop link:", deleted_desktop, flush=True)
     print("Upgrade, native WebView2 restart, installed payload and saved data OK", flush=True)
     uninstall = product / "unins000.exe"
     subprocess.run([uninstall, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
@@ -195,4 +247,4 @@ if __name__ == "__main__":
         else:
             deliver(folder, sys.argv[3])
     else:
-        exercise(sys.argv[1], Path(sys.argv[2]).resolve(strict=True))
+        exercise(sys.argv[1], Path(sys.argv[2]).resolve(strict=True), "--deleted-desktop" in sys.argv[3:])

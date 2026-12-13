@@ -7,6 +7,9 @@
   #error LauncherVersion must match launcher_version.py
 #endif
 
+#define ShortIcon "launcher-" + Copy(GetSHA256OfFile(AppFiles + "\_internal\assets\launcher.ico"), 1, 16) + ".ico"
+#define IconPath "{app}\_internal\assets\" + ShortIcon
+
 [Setup]
 AppId={{1BF2D7A7-C8C0-4C5F-ABD1-9E2D27DF3B6C}
 AppName={#AppName}
@@ -43,14 +46,16 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#AppFiles}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Windows caches icons by path. Keep the same path until the actual artwork changes.
+Source: "{#AppFiles}\_internal\assets\launcher.ico"; DestDir: "{app}\_internal\assets"; DestName: "{#ShortIcon}"; Flags: ignoreversion
 Source: "uninstall.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
 Type: files; Name: "{app}\_internal\assets\network-host-26.3-fabric.jar"
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; IconFilename: "{app}\_internal\assets\launcher.ico"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; IconFilename: "{app}\_internal\assets\launcher.ico"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; IconFilename: "{#IconPath}"; Check: CanCreateLink('{autoprograms}')
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; IconFilename: "{#IconPath}"; Tasks: desktopicon; Check: CanCreateLink('{autodesktop}')
 
 [Run]
 Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
@@ -72,6 +77,52 @@ end;
 function IsLauncherUpdate: Boolean;
 begin
   Result := UpdateProcessId > 0;
+end;
+
+function LauncherLink(const Folder: String): String;
+begin
+  Result := ExpandConstant(Folder + '\{#AppName}.lnk');
+end;
+
+function CanCreateLink(const Folder: String): Boolean;
+begin
+  Result := not IsLauncherUpdate and not FileExists(LauncherLink(Folder));
+end;
+
+procedure SHChangeNotify(Event: Integer; Flags: Cardinal; Path: String; Reserved: Integer);
+  external 'SHChangeNotify@shell32.dll stdcall';
+
+procedure RefreshLauncherLink(const Folder: String);
+var
+  Path, Target, Icon: String;
+  Shell, Link: Variant;
+begin
+  Path := LauncherLink(Folder);
+  if not FileExists(Path) then Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Link := Shell.CreateShortcut(Path);
+    Target := Link.TargetPath;
+    if CompareText(Target, ExpandConstant('{app}\{#AppExe}')) <> 0 then Exit;
+    Icon := Link.IconLocation;
+    if CompareText(Icon, ExpandConstant('{#IconPath},0')) <> 0 then begin
+      Link.IconLocation := ExpandConstant('{#IconPath},0');
+      Link.Save;
+      Log('Updated launcher shortcut icon: ' + Path);
+    end;
+    { SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT }
+    SHChangeNotify($00002000, $00002005, Path, 0);
+  except
+    Log('Could not refresh launcher shortcut ' + Path + ': ' + GetExceptionMessage);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then begin
+    RefreshLauncherLink('{autoprograms}');
+    RefreshLauncherLink('{autodesktop}');
+  end;
 end;
 
 function InitializeSetup: Boolean;

@@ -36,7 +36,7 @@ const server=require('./browser.cjs').uiServer();
   await cdp.send("Runtime.enable");
   cdp.on("Runtime.exceptionThrown",evt=>console.error(JSON.stringify(evt.exceptionDetails)));
   await page.addInitScript(({profiles,hits,skinGallery})=>{
-   const state={launcherUpdate:{current:"1.5.4"},profiles:[],selected:null,recent:[],nickname:"Player",memory:"4096",java:"",activity:{},skinService:true};
+   const state={launcherUpdate:{current:"1.5.8"},profiles:[],selected:null,recent:[],nickname:"Player",memory:"4096",java:"",activity:{},skinService:true};
    const avatarImage="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=";
    const looks=[{id:"forest",name:"Лесной путешественник",model:"default",custom:true,cape:false,thumbnail:skinGallery?.looks['game-noor']?.thumbnail},
     ...(skinGallery?.looks['game-alex']?Object.values(skinGallery.looks):[

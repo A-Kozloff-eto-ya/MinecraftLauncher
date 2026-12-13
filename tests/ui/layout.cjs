@@ -8,7 +8,7 @@ async function check(browser,url,width,height,deviceScaleFactor){
  page.on('pageerror',error=>errors.push(String(error)));
  await page.addInitScript(()=>{
   const profiles=Array.from({length:28},(_,i)=>({id:'i'+i,name:i?'Сборка '+i:'Тихая долина',version:'1.21.1',loader:'fabric',edition:'1.21.1 · Fabric',installed:true,modCount:140}));
-  const state={launcherUpdate:{current:'1.5.4',supported:true},profiles,selected:'i0',recent:['i0'],nickname:'Player',memory:4096,activity:{}};
+  const state={launcherUpdate:{current:'1.5.8',supported:true},profiles,selected:'i0',recent:['i0'],nickname:'Player',memory:4096,activity:{}};
   const files=['Загрузки','Мои файлы','Сборки'].map(name=>({name,path:name}));
   const data={file_places:files,file_browse:{path:'Загрузки',entries:files},snapshot:state,activity:{},versions:{loaders:{},versions:profiles.map((_,i)=>({id:'1.'+i,type:'release'}))},
    mods:Array.from({length:140},(_,i)=>({name:'Мод '+i,enabled:true,file:'mod'+i+'.jar',version:'1.0'}))};

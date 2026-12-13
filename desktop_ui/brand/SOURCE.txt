@@ -1,0 +1,3 @@
+Original launcher block artwork — Картограф.
+Pixel grids and palette: installer/blocks.json (cartographer).
+Generated with node installer/build-icon.cjs.

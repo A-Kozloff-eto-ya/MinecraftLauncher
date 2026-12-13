@@ -13,6 +13,7 @@ from pathlib import Path
 from tkinter import ttk
 
 from minecraft_launcher_lib.exceptions import ExternalProgramError, InvalidChecksum
+from PIL import Image, ImageTk
 from tkinterdnd2 import COPY, DND_FILES, REFUSE_DROP, TkinterDnD
 
 from appearance import AppearanceStore
@@ -31,6 +32,7 @@ from pixel_ui import (
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
+LAUNCHER_ICON = PROJECT_DIR / "assets" / "launcher.ico"
 DATA_DIR = (Path(os.environ["LOCALAPPDATA"]) / "MinecraftLauncher"
             if getattr(sys, "frozen", False) else PROJECT_DIR / "data")
 APP_TITLE = "Лаунчер Minecraft"
@@ -108,8 +110,13 @@ class LauncherWindow:
         tk.Frame(workspace, bg=EDGE, width=1).pack(side="left", fill="y")
         brand = tk.Frame(sidebar, bg=RAIL)
         brand.pack(fill="x", padx=3, pady=(0, 22))
-        tk.Label(brand, bg=RAIL, image=icon(brand, "cube", 35, INK, MOSS), borderwidth=0).pack(
-            side="left", padx=(0, 9))
+        try:
+            with Image.open(LAUNCHER_ICON) as artwork:
+                artwork.size = (32, 32)
+                self.brand_icon = ImageTk.PhotoImage(artwork, master=brand)
+        except (OSError, ValueError):
+            self.brand_icon = icon(brand, "cube", 35, INK, MOSS)
+        tk.Label(brand, bg=RAIL, image=self.brand_icon, borderwidth=0).pack(side="left", padx=(0, 9))
         brand_text = tk.Frame(brand, bg=RAIL)
         brand_text.pack(side="left")
         ttk.Label(brand_text, text="Minecraft", style="Rail.TLabel", font=face(11, True)).pack(anchor="w")
@@ -618,9 +625,8 @@ def main(data_dir=DATA_DIR):
             tk._default_root.destroy()
         logging.exception("Tk drag-and-drop could not start")
         root = tk.Tk()
-    artwork = PROJECT_DIR / "assets" / "launcher.ico"
-    if artwork.is_file():
-        root.iconbitmap(default=str(artwork))
+    if LAUNCHER_ICON.is_file():
+        root.iconbitmap(default=str(LAUNCHER_ICON))
     with (data_dir / ".launcher.lock").open("a+b") as lock:
         try:
             lock.seek(0)

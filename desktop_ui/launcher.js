@@ -37,7 +37,7 @@ const icons={
  pause:'M9 5v14m6-14v14',
 };
 const ico=(k,extra='')=>`<svg ${extra} viewBox="0 0 24 24" fill="${k==='triangle'?'currentColor':'none'}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[k==='triangle'?'play':k]||icons.cube}"/></svg>`;
-const logo='<img class="brand-mark" src="brand.svg" alt="" aria-hidden="true" draggable="false">';
+const logo='<img class="brand-mark" src="brand/256.png" alt="" aria-hidden="true" draggable="false">';
 const attr=(a,k)=>`data-do="${a}"${k===undefined?'':` data-key="${esc(k)}"`}`;
 const mutate=new Set(['coverEdit','play','playWithoutSkins','create','createModded','importBuild','install','skinAdd','skinCopy','skinEdit','skinCape','skinNoCape','skinDelete','skinEquip','saveSettings','versions','edit','copy','exportBuild','delete','repair','importMods','toggleMod','removeMod','switchModVersion','undoModVersion','bulkModUpdates','recognizeMod']);
 for(const name of ['worldPlay','worldCopy','worldRestore','worldSave','deleteBackup','historyUndo','packPlan','restoreBuild','purgeBuild','importPreferences','exportPreferences'])mutate.add(name);
