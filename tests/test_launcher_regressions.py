@@ -10,6 +10,7 @@ import launcher_core as core
 from game_diagnostics import diagnose
 from local_mods import import_preview
 from metadata_store import backup_path
+from world_fixture import level_data
 
 
 class LauncherRegressions(unittest.TestCase):
@@ -58,6 +59,225 @@ class LauncherRegressions(unittest.TestCase):
             plan.apply([True])
         self.assertFalse((self.profile.mods_dir / "new.jar").exists())
 
+    def test_catalog_install_checks_both_exclusion_directions_before_download(self):
+        p = self.profile
+        self.jar(p.mods_dir / "base.jar", "base")
+        base = dict(title="Base", filename="base.jar", version="1", version_id="base1", requires=[])
+        version = dict(project_id="other", name="Other", version_number="1", id="other1",
+                       loaders=["fabric"], game_versions=[p.version], version_type="release",
+                       date_published="2026-01-01", files=[dict(filename="other.jar", primary=True)])
+        with patch.object(self.app.api, "project_versions", return_value=[version]), \
+                patch.object(self.app.api, "download") as download:
+            for reverse in (False, True):
+                with self.subTest(reverse=reverse):
+                    base["incompatible"] = [{"project_id": "other", "version_id": "other1"}] if reverse else []
+                    version["dependencies"] = [] if reverse else [
+                        dict(dependency_type="incompatible", project_id="base")]
+                    core.write_json(p.mods_receipt, {"base": base})
+                    with self.assertRaises(core.ModFileConflict):
+                        self.app._cmd_install(p.id, "other", "Other")
+                    self.assertIsNone(self.app.pending)
+            download.assert_not_called()
+        self.assertFalse((p.mods_dir / "other.jar").exists())
+
+    def test_disabled_conflict_can_be_installed_but_not_activated_with_its_peer(self):
+        p = self.profile
+        base = self.jar(p.mods_dir / "base.jar.disabled", "base")
+        core.write_json(p.mods_receipt, {"base": dict(title="Base", filename="base.jar", version="1",
+            version_id="base1", requires=[], incompatible=[{"project_id": "other"}])})
+        version = dict(project_id="other", name="Other", version_number="1", id="other1",
+                       loaders=["fabric"], game_versions=[p.version], version_type="release",
+                       date_published="2026-01-01", files=[dict(filename="other.jar", primary=True)])
+        with patch.object(self.app.api, "project_versions", return_value=[version]), \
+                patch.object(self.app.api, "download", side_effect=lambda _, path: self.jar(path, "other")):
+            plan = self.app._cmd_install(p.id, "other", "Other")
+            self.app._cmd_commit(plan["token"])
+        with self.assertRaises(core.ModFileConflict):
+            self.app._cmd_toggle_mod(p.id, base.name)
+        self.assertTrue(base.exists())
+        base.rename(p.mods_dir / "base.jar")
+        self.assertTrue(any("несовместим" in issue for issue in self.app._cmd_health(p.id)["issues"]))
+        self.app._cmd_toggle_mod(p.id, "other.jar")
+        self.assertTrue((p.mods_dir / "other.jar.disabled").exists())
+
+    def test_activation_rechecks_local_conflict_after_download(self):
+        p = self.profile
+        version = dict(project_id="other", name="Other", version_number="1", id="other1",
+                       loaders=["fabric"], game_versions=[p.version], version_type="release",
+                       date_published="2026-01-01", files=[dict(filename="other.jar", primary=True)],
+                       dependencies=[dict(dependency_type="incompatible", file_name="late.jar")])
+
+        def download(_, dest):
+            self.jar(dest, "other")
+            self.jar(p.mods_dir / "late.jar", "late")
+
+        with patch.object(self.app.api, "project_versions", return_value=[version]), \
+                patch.object(self.app.api, "download", side_effect=download):
+            plan = self.app._cmd_install(p.id, "other", "Other")
+            with self.assertRaisesRegex(core.ModFileConflict, "late.jar"):
+                self.app._cmd_commit(plan["token"])
+        self.assertFalse((p.mods_dir / "other.jar").exists())
+        self.assertFalse(p.mods_receipt.exists())
+
+    def test_import_checks_catalog_exclusions_on_preview_and_actual_selection(self):
+        p = self.profile
+        self.jar(p.mods_dir / "base.jar", "base")
+        first = self.jar(self.root / "first.jar", "first")
+        second = self.jar(self.root / "second.jar", "second")
+        base = dict(title="Base", filename="base.jar", requires=[],
+                    incompatible=[{"file_name": "FIRST.jar"}])
+        core.write_json(p.mods_receipt, {"base": base})
+        plan = self.preview(first, second)
+        self.assertEqual([entry.state for entry in plan.entries], ["block", "ok"])
+        self.assertIn("Base", plan.entries[0].reason)
+        base["incompatible"].append({"file_name": "second.jar"})
+        core.write_json(p.mods_receipt, {"base": base})
+        with self.assertRaisesRegex(core.ModFileConflict, "second.jar"):
+            plan.apply([False, True])
+        self.assertFalse((p.mods_dir / "second.jar").exists())
+
+    def test_dependency_disappears_or_is_disabled_between_preview_and_commit(self):
+        p = self.profile
+        lib = self.jar(p.mods_dir / "lib.jar", "library")
+        self.jar(p.mods_dir / "middle.jar", "middle")
+        receipt = {
+            "lib": dict(title="Library", filename="lib.jar", version_id="lib1", requires=[]),
+            "middle": dict(title="Middle", filename="middle.jar", version_id="mid1", requires=["lib"]),
+        }
+        core.write_json(p.mods_receipt, receipt)
+        version = dict(project_id="addon", name="Addon", version_number="1", id="addon1",
+                       loaders=["fabric"], game_versions=[p.version], version_type="release",
+                       date_published="2026-01-01", files=[dict(filename="addon.jar", primary=True)],
+                       dependencies=[dict(dependency_type="required", project_id="middle")])
+        for late in (False, True):
+            for moved in (self.root / "lib.jar", lib.with_suffix(".jar.disabled")):
+                with self.subTest(during_download=late, target=moved):
+                    def download(_, dest):
+                        lib.rename(moved)
+                        self.jar(dest, "addon")
+
+                    with patch.object(self.app.api, "project_versions", return_value=[version]), \
+                            patch.object(self.app.api, "download", side_effect=download) as fetch:
+                        plan = self.app._cmd_install(p.id, "addon", "Addon")
+                        if not late:
+                            lib.rename(moved)
+                        with self.assertRaises(core.LauncherError):
+                            self.app._cmd_commit(plan["token"])
+                        self.assertEqual(fetch.call_count, int(late))
+                    self.assertFalse((p.mods_dir / "addon.jar").exists())
+                    self.assertEqual(core.read_json(p.mods_receipt, None), receipt)
+                    self.assertFalse(list(p.directory.glob("mod-download-*")))
+                    moved.rename(lib)
+
+    def test_local_mod_requires_library_for_disable_remove_and_enable(self):
+        p = self.profile
+        lib = self.jar(self.root / "lib.jar", "examplelib", provides=["aliaslib"])
+        tool = self.jar(self.root / "tool.jar", "exampletool", depends={"aliaslib": "*"})
+        self.assertEqual(self.preview(lib, tool).apply([True, True]), 2)
+        for action in (self.app._cmd_toggle_mod, self.app._cmd_remove_mod):
+            with self.assertRaisesRegex(core.LauncherError, "aliaslib"):
+                action(p.id, "lib.jar")
+            self.assertTrue((p.mods_dir / "lib.jar").is_file())
+        self.app._cmd_toggle_mod(p.id, "tool.jar")
+        self.app._cmd_remove_mod(p.id, "lib.jar")
+        with self.assertRaisesRegex(core.LauncherError, "aliaslib"):
+            self.app._cmd_toggle_mod(p.id, "tool.jar.disabled")
+        self.assertTrue((p.mods_dir / "tool.jar.disabled").is_file())
+
+    def test_older_embedded_library_cannot_replace_required_version(self):
+        p = self.profile
+        self.jar(p.mods_dir / "tool.jar", "exampletool", depends={"library": ">=2.0"})
+        lib = self.jar(p.mods_dir / "lib.jar", "library", version="2.0")
+        def embed(version):
+            child = self.jar(self.root / "child.jar", "library", version=version)
+            host = self.jar(p.mods_dir / "host.jar", "host", jars=[{"file": "libs/child.jar"}])
+            with ZipFile(host, "a") as archive:
+                archive.write(child, "libs/child.jar")
+        embed("1.0")
+        for action in (self.app._cmd_toggle_mod, self.app._cmd_remove_mod):
+            with self.assertRaisesRegex(core.LauncherError, "library"):
+                action(p.id, "lib.jar")
+            self.assertTrue(lib.exists())
+        embed("2.1")
+        self.app._cmd_toggle_mod(p.id, "lib.jar")
+        self.assertTrue(lib.with_suffix(".jar.disabled").exists())
+
+    def test_local_check_is_repeated_after_backup_and_allows_unrelated_repairs(self):
+        p = self.profile
+        lib = self.jar(p.mods_dir / "lib.jar", "library")
+        self.jar(p.mods_dir / "unrelated.jar", "unrelated", depends={"absent": "*"})
+        self.jar(p.mods_dir / "addon.jar.disabled", "addon", depends={"library": "*"})
+        with patch.object(self.app, "_protect", side_effect=lambda _: lib.rename(lib.with_suffix(".jar.disabled"))):
+            with self.assertRaisesRegex(core.LauncherError, "library"):
+                self.app._cmd_toggle_mod(p.id, "addon.jar.disabled")
+        self.app._cmd_toggle_mod(p.id, "lib.jar.disabled")
+        self.app._cmd_toggle_mod(p.id, "addon.jar.disabled")
+        self.assertTrue((p.mods_dir / "addon.jar").exists())
+
+    def test_local_uses_catalog_library_and_cannot_lose_it(self):
+        p = self.profile
+        self.jar(p.mods_dir / "lib.jar", "library")
+        self.jar(p.mods_dir / "tool.jar", "tool", depends={"library": "*"})
+        core.write_json(p.mods_receipt, {"lib": dict(title="Library", filename="lib.jar", requires=[])})
+        with self.assertRaisesRegex(core.LauncherError, "library"):
+            self.app._cmd_toggle_mod(p.id, "lib.jar")
+        with self.assertRaisesRegex(core.LauncherError, "library"):
+            self.app._cmd_remove_mod(p.id, "lib.jar")
+        self.assertTrue((p.mods_dir / "lib.jar").is_file())
+
+    def test_enabling_mod_rechecks_dependencies_without_blocking_unrelated_repairs(self):
+        p = self.profile
+        lib = self.jar(p.mods_dir / "lib.jar", "library")
+        addon = self.jar(p.mods_dir / "addon.jar.disabled", "addon")
+        self.jar(p.mods_dir / "unrelated.jar", "unrelated")
+        core.write_json(p.mods_receipt, {
+            "lib": dict(title="Library", filename="lib.jar", requires=[]),
+            "addon": dict(title="Addon", filename="addon.jar", requires=["lib"]),
+            "other": dict(title="Other", filename="unrelated.jar", requires=["missing"]),
+        })
+        changes, plan = self.app.api.plan_toggle(p, addon.name)
+        disabled = lib.rename(lib.with_suffix(".jar.disabled"))
+        with self.assertRaisesRegex(core.ModFileConflict, "Library"):
+            self.app.api.toggle(p, changes, plan, self.app._status)
+        self.assertTrue(addon.exists())
+        disabled.rename(lib)
+        self.app.api.toggle(p, changes, plan, self.app._status)
+        self.assertTrue((p.mods_dir / "addon.jar").exists())
+
+    def test_cancellation_after_world_backup_preserves_local_and_catalog_mods(self):
+        p = self.profile
+        for tracked in (False, True):
+            with self.subTest(tracked=tracked):
+                path = self.jar(p.mods_dir / "item.jar", "item")
+                receipt = {"item": dict(title="Item", filename="item.jar", requires=[])} if tracked else {}
+                core.write_json(p.mods_receipt, receipt)
+                with patch.object(self.app, "_protect", side_effect=lambda _: self.app.operation.request_cancel()):
+                    result = self.app.invoke("remove_mod", dict(identifier=p.id, filename=path.name))
+                self.assertTrue(result["cancelled"])
+                self.assertTrue(path.is_file())
+                self.assertEqual(core.read_json(p.mods_receipt, None), receipt)
+                self.app._cmd_remove_mod(p.id, path.name)
+                self.assertFalse(path.exists())
+                self.assertEqual(core.read_json(p.mods_receipt, None), {})
+
+    def test_cancellation_cannot_interrupt_a_committed_mod_removal(self):
+        p = self.profile
+        path = self.jar(p.mods_dir / "item.jar", "item")
+        core.write_json(p.mods_receipt, {"item": dict(title="Item", filename=path.name, requires=[])})
+        write = core.write_json
+        accepted = []
+
+        def save(file, data):
+            if file == p.mods_receipt:
+                accepted.append(self.app.operation.request_cancel())
+            write(file, data)
+
+        with patch.object(core, "write_json", save):
+            self.app._cmd_remove_mod(p.id, path.name)
+        self.assertEqual(accepted, [False])
+        self.assertFalse(path.exists())
+        self.assertEqual(core.read_json(p.mods_receipt, None), {})
+
     def test_java_for_install_and_launch(self):
         java = self.root / "javaw.exe"
         java.touch()
@@ -79,6 +299,49 @@ class LauncherRegressions(unittest.TestCase):
             with self.assertRaisesRegex(core.LauncherError, "Java"):
                 self.game.launch(self.profile, "Player", 2048, {}, java_path=str(java))
             run.assert_called_once()
+
+    def test_launch_defaults_are_applied_before_java_and_preserve_player_choices(self):
+        options = self.profile.directory / "options.txt"
+        with (patch.object(self.game, "installed_version", return_value="test"),
+              patch.object(core.minecraft.command, "get_minecraft_command", return_value=["java.exe"]),
+              patch.object(core.subprocess, "Popen", side_effect=lambda *a, **kw: options.read_bytes())):
+            process, _, _ = self.game.launch(self.profile, "Player", 2048, {})
+            self.assertEqual(process, b"lang:ru_ru\nonboardAccessibility:false\n")
+            custom = b"lang:de_de\r\nonboardAccessibility:true\r\nnarrator:2\r\nmod:color:blue"
+            options.write_bytes(custom)
+            with patch.object(Path, "replace", side_effect=AssertionError("Unexpected rewrite")):
+                self.game.launch(self.profile, "Player", 2048, {})
+            self.assertEqual(options.read_bytes(), custom)
+
+    def test_game_defaults_by_release(self):
+        for version, language, welcome in (("1.10.2", "ru_RU", False), ("1.11", "ru_ru", False),
+                                            ("1.19.3", "ru_ru", False), ("1.19.4", "ru_ru", True),
+                                            ("26.3", "ru_ru", True)):
+            with self.subTest(version=version):
+                folder = self.root / version
+                folder.mkdir()
+                core.apply_game_defaults(core.Profile(version, "vanilla", folder))
+                lines = (folder / "options.txt").read_text(encoding="utf-8").splitlines()
+                self.assertEqual(lines, ["lang:" + language] + (["onboardAccessibility:false"] if welcome else []))
+
+    def test_partial_game_options_keep_existing_bytes_and_line_endings(self):
+        options = self.profile.directory / "options.txt"
+        original = b"\xef\xbb\xbflang:en_us\r\nnarrator:1\r\nmod:\xff:value"
+        options.write_bytes(original)
+        core.apply_game_defaults(self.profile)
+        core.apply_game_defaults(self.profile)
+        self.assertEqual(options.read_bytes(), original + b"\r\nonboardAccessibility:false\r\n")
+        options.write_bytes(b"onboardAccessibility:false\n")
+        core.apply_game_defaults(self.profile)
+        self.assertEqual(options.read_bytes(), b"onboardAccessibility:false\nlang:ru_ru\n")
+
+    def test_game_defaults_preserve_original_if_replace_fails(self):
+        options = self.profile.directory / "options.txt"
+        original = b"maxFps:60\n"
+        options.write_bytes(original)
+        with patch.object(Path, "replace", side_effect=PermissionError), self.assertLogs(level="WARNING"):
+            core.apply_game_defaults(self.profile)
+        self.assertEqual(options.read_bytes(), original)
 
     def test_repair_keeps_broken_metadata_and_restores_mod_links(self):
         p = self.profile
@@ -171,14 +434,14 @@ class LauncherRegressions(unittest.TestCase):
         p = self.profile
         world = p.directory / "saves" / "test" / "level.dat"
         world.parent.mkdir(parents=True)
-        world.write_bytes(b"test world")
+        world.write_bytes(level_data("test world"))
         self.app._cmd_delete(p.id)
         self.assertNotIn(p.id, self.app.profiles)
         self.assertEqual(self.app._cmd_trash()[0]["id"], p.id)
         with self.assertRaises(core.LauncherError):
             self.app._cmd_purge_build("missing")
         self.app._cmd_restore_build(p.id)
-        self.assertEqual(world.read_bytes(), b"test world")
+        self.assertEqual(world.read_bytes(), level_data("test world"))
         self.app._cmd_delete(p.id)
         self.app._cmd_purge_build(p.id)
         self.assertEqual(self.app._cmd_trash(), [])
@@ -222,13 +485,20 @@ class LauncherRegressions(unittest.TestCase):
         self.assertEqual(len(self.app.store.scan()), 1)
 
     def test_repeated_large_list_reads_only_changes(self):
-        for i in range(300):
+        from local_mods import read_mod
+        count = 1100
+        for i in range(count):
             self.jar(self.profile.mods_dir / f"m{i}.jar", f"m{i}")
-        desktop.inspect_mod_file.cache_clear()
-        self.addCleanup(desktop.inspect_mod_file.cache_clear)
-        self.app._cmd_mods(self.profile.id)
-        self.app._cmd_mods(self.profile.id)
-        self.assertEqual(desktop.inspect_mod_file.cache_info().hits, 300)
-        self.jar(self.profile.mods_dir / "m1.jar", "different")
-        self.app._cmd_mods(self.profile.id)
-        self.assertEqual(desktop.inspect_mod_file.cache_info().misses, 301)
+        first = self.app._cmd_mods(self.profile.id, lazy_icons=True)
+        self.assertEqual(len(first), count)
+        with patch("mod_cache.read_mod", wraps=read_mod) as parse:
+            self.assertEqual(first, self.app._cmd_mods(self.profile.id, lazy_icons=True))
+            parse.assert_not_called()
+            changed = self.jar(self.profile.mods_dir / "m1.jar", "different", name="New title")
+            (self.profile.mods_dir / "m2.jar").unlink()
+            rows = self.app._cmd_mods(self.profile.id, lazy_icons=True)
+            parse.assert_called_once_with(changed)
+            self.assertEqual(len(rows), count - 1)
+            self.assertEqual(next(row["name"] for row in rows if row["file"] == changed.name), "New title")
+            self.assertEqual(rows, desktop.Desktop(self.root, None)._cmd_mods(self.profile.id, lazy_icons=True))
+            parse.assert_called_once_with(changed)

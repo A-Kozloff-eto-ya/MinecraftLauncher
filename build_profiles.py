@@ -30,7 +30,10 @@ def is_link(path: Path) -> bool:
 
 
 def game_files(directory: Path):
-    for root, folders, files in os.walk(directory):
+    def fail(error):
+        raise LauncherError(f"Не удалось прочитать папку {error.filename or directory}: {error}") from error
+
+    for root, folders, files in os.walk(directory, onerror=fail):
         root = Path(root)
         for folder in folders:
             if is_link(root / folder):
@@ -62,6 +65,8 @@ def content_files(directory: Path, worlds: bool):
                 yield path
             elif path.is_dir():
                 yield from game_files(path)
+            else:
+                raise LauncherError(f"Не удалось прочитать файл сборки: {path}")
 
 
 def copy_tree(source: Path, target: Path) -> None:
@@ -69,7 +74,7 @@ def copy_tree(source: Path, target: Path) -> None:
         raise LauncherError(f"Ожидалась обычная папка: {source}")
     target.mkdir(parents=True, exist_ok=True)
     for path in game_files(source):
-        if path.name == "session.lock":
+        if path == source / "session.lock":
             continue
         destination = target / path.relative_to(source)
         destination.parent.mkdir(parents=True, exist_ok=True)

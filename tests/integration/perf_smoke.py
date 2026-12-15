@@ -54,7 +54,8 @@ with tempfile.TemporaryDirectory() as tmp:
     with ZipFile(path, "w") as archive:
         archive.writestr("fabric.mod.json", '{"id":"demo","icon":"icon.png"}')
         archive.writestr("icon.png", source.getvalue())
-    with Image.open(BytesIO(desktop.inspect_mod_file(path, 0, path.stat().st_size).icon)) as icon:
+    from mod_cache import inspect_mod_file
+    with Image.open(BytesIO(inspect_mod_file(path).icon)) as icon:
         assert icon.size == (64, 64)
     from base64 import b64decode
     with Image.open(BytesIO(b64decode(app._cmd_avatar(moving=True).split(",", 1)[1]))) as avatar:

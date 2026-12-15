@@ -3,6 +3,9 @@ $ErrorActionPreference = 'Stop'
 $previousPython = $env:LAUNCHER_PYTHON
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
+    if (Test-Path -LiteralPath $Python -PathType Leaf) {
+        $Python = (Resolve-Path -LiteralPath $Python).ProviderPath
+    }
     & $Python -m unittest discover -s tests -q
     if ($LASTEXITCODE) { throw 'Python tests failed.' }
     foreach ($test in Get-ChildItem -LiteralPath 'tests/integration' -Filter '*.py') {

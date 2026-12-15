@@ -1,9 +1,10 @@
 // Reuse existing rows when searching. For large packs, mount cards in groups
 // as they approach the viewport. Keep a focused group mounted for keyboard users.
 export class ModList {
- constructor(viewport, render, fold) {
+ constructor(viewport, render, fold, icons) {
   this.render=render;
   this.fold=fold;
+  this.icons=icons;
   this.observer=new IntersectionObserver(entries=>{
    for(const {target,isIntersecting} of entries){
     if(!target.isConnected||!this.groups.has(target))continue;
@@ -15,22 +16,25 @@ export class ModList {
    }
   },{root:viewport,rootMargin:'1200px 0px'});
  }
- clear(){
+ clear(reset=true){
   this.observer.disconnect();
   clearTimeout(this.timer);
   this.groups=new WeakMap();
+  if(reset)this.previous=null;
  }
  mount(group){
   if(group.firstElementChild)return;
   group.style.height='';
-  group.innerHTML=this.groups.get(group).map(this.render).join('');
+  const items=this.groups.get(group);
+  group.innerHTML=items.map(this.render).join('');
+  this.icons(group,items);
  }
  show(container,mods,query,empty,jump){
-  this.clear();
+  this.clear(false);
   const needle=this.fold(query.trim());
   const matches=mods.filter(m=>m.search.includes(needle));
   if(!matches.length){container.innerHTML=empty;return;}
-  if(mods.length<=100){
+  if(mods.length<=100&&!mods.some(m=>m.lazyIcon)){
    if(this.previous!==mods||this.jump!==jump||!container.querySelector('.installed-result')){
     container.innerHTML='<div class="result-list">'+mods.map(this.render).join('')+'</div>';
    }
@@ -39,6 +43,7 @@ export class ModList {
    mods.forEach((m,i)=>{rows[i].hidden=!m.search.includes(needle);});
    return;
   }
+  this.previous=null;
   const list=document.createElement('div');
   list.className='result-list';
   for(let i=0;i<matches.length;i+=24){

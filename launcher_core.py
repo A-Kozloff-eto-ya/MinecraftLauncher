@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import hashlib
 from collections import defaultdict, deque
+from contextlib import nullcontext
 import json
+import logging
 import os
 import re
 import shutil
@@ -198,6 +200,39 @@ class Profile:
         if self.skin_runtime:
             return self.directory / f".launcher-skin-mods-{self.loader}.json"
         return self.directory / ".launcher-mods.json"
+
+
+def apply_game_defaults(profile: Profile) -> None:
+    """Fill missing first-run settings without overriding player or modpack choices."""
+    path = profile.directory / "options.txt"
+    try:
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            return
+        try:
+            data = path.read_bytes()
+        except FileNotFoundError:
+            data = b""
+        keys = {line.partition(b":")[0].strip() for line in data.removeprefix(b"\xef\xbb\xbf").splitlines()
+                if b":" in line}
+        release = re.fullmatch(r"1\.(\d+)(?:\.(\d+))?", profile.version)
+        old_version = tuple(map(int, release.groups("0"))) if release else None
+        additions = []
+        if b"lang" not in keys:
+            additions.append(b"lang:ru_RU" if old_version and old_version < (11, 0) else b"lang:ru_ru")
+        if b"onboardAccessibility" not in keys and (not old_version or old_version >= (19, 4)):
+            additions.append(b"onboardAccessibility:false")
+        if not additions:
+            return
+        newline = b"\r\n" if b"\r\n" in data else b"\n"
+        if data and not data.endswith((b"\r", b"\n")):
+            data += newline
+        with tempfile.TemporaryDirectory(dir=profile.directory) as tmp:
+            staged = Path(tmp) / "options.txt"
+            staged.write_bytes(data + newline.join(additions) + newline)
+            staged.replace(path)
+    except OSError:
+        # A read-only options file should not prevent Minecraft from starting.
+        logging.warning("Could not set Minecraft defaults in %s", path, exc_info=True)
 
 
 class Game:
@@ -429,7 +464,7 @@ class Game:
             raise LauncherError("Укажи от 1024 до 32768 МБ памяти.")
 
     def launch(self, profile: Profile, nickname: str, ram_mb: int, callbacks: dict, *,
-               world: str | None = None, java_path=""):
+               world: str | None = None, java_path="", world_copy=None):
         self.validate_launch_settings(nickname, ram_mb)
         custom_java = self.custom_java(java_path)
         version = self.installed_version(profile) or self.install(profile, callbacks, java_path=java_path)
@@ -447,6 +482,8 @@ class Game:
         if profile.skin_runtime and profile.loader == "fabric":
             options["jvmArguments"].append(f"-Dfabric.modsFolder={profile.mods_dir.resolve()}")
         quick_play = bool(world and self.quick_play_supported(profile))
+        if world_copy is not None and not quick_play:
+            raise LauncherError("Быстрый запуск копии мира недоступен.")
         if quick_play:
             (profile.directory / "quickPlay" / "launcher-world.json").unlink(missing_ok=True)
             options.update(quickPlayPath="quickPlay/launcher-world.json", quickPlaySingleplayer=world)
@@ -460,12 +497,16 @@ class Game:
             if not command[0]:
                 raise LauncherError("Для этой версии выбери Java в настройках. Для старых версий обычно подходит Java 8.")
         log_path = profile.directory / "stdout.log"
-        finish_operation()
-        with log_path.open("wb") as log:
-            process = subprocess.Popen(
-                command, cwd=profile.directory, stdout=log, stderr=subprocess.STDOUT,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
+        if world_copy is not None:
+            callbacks["setStatus"]("Создаю отдельную копию мира…")
+        with world_copy if world_copy is not None else nullcontext():
+            finish_operation()
+            apply_game_defaults(profile)
+            with log_path.open("wb") as log:
+                process = subprocess.Popen(
+                    command, cwd=profile.directory, stdout=log, stderr=subprocess.STDOUT,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
         self.last_launch = {"profile": profile.id, "java": str(command[0]), "loader": profile.loader, "version": version}
         return process, log_path, quick_play
 
@@ -749,9 +790,47 @@ class Modrinth:
                                            resolved=resolved, files=files)
         return self.commit_mods(profile, installed, *needed, changes=enabled, status=status)
 
+    def check_activation(self, profile, installed, resolved, changes):
+        """Check both directions of catalog exclusions on the proposed active JARs."""
+        from mod_versioning import check_conflicts
+
+        added = {item["filename"] for item in resolved.values()}
+        added.update(dst.name for _, dst in changes if not dst.name.endswith(".disabled"))
+        if not added:
+            return
+        removed = {src.name for src, _ in changes}
+        names = {name for name, _, _ in self.list_files(profile, installed=installed)
+                 if name not in removed and not name.endswith(".disabled")} | added
+        active_names = {name.casefold() for name in names}
+        new_names = {name.casefold() for name in added}
+        mods = installed | resolved
+        active = {key for key, mod in mods.items() if mod["filename"].casefold() in active_names}
+        changed = {key for key in active if mods[key]["filename"].casefold() in new_names}
+        # A dependency may disappear or be disabled after the plan was confirmed.
+        # Only follow the affected chains so unrelated broken mods can still be fixed.
+        pending = list(changed)
+        visited = set(changed)
+        while pending:
+            checkpoint()
+            project = pending.pop()
+            mod = mods[project]
+            for requirement in mod.get("requires", ()):
+                if requirement not in active:
+                    title = mod.get("title") or mod["filename"]
+                    dependency = mods.get(requirement, {}).get("title") or requirement
+                    raise ModFileConflict(
+                        f"Для «{title}» нужен «{dependency}». Зависимость отсутствует или отключена. "
+                        "Повтори проверку модов.", projects=(project, requirement))
+                if requirement not in visited:
+                    visited.add(requirement)
+                    pending.append(requirement)
+        check_conflicts(mods, active, changed, names, added_files=added)
+
     def commit_mods(self, profile, installed, resolved, files, *, changes, status, finalize=False):
         if not resolved and not changes:
             return 0
+        if resolved:
+            self.check_activation(profile, installed, resolved, changes)
         profile.mods_dir.mkdir(parents=True, exist_ok=True)
         names = {path.name.removesuffix(".disabled").casefold() for path in profile.mods_dir.iterdir()}
         for mod in resolved.values():
@@ -765,6 +844,14 @@ class Modrinth:
             for project_id, mod in resolved.items():
                 status(f"Загрузка {mod['title']}…")
                 self.download(files[project_id], stage / mod["filename"])
+            # Confirmation and downloads can outlive the files that were previewed.
+            if self.installed(profile) != installed:
+                raise LauncherError("Список модов изменился. Повтори проверку.")
+            self.check_activation(profile, installed, resolved, changes)
+            from local_mods import check_mod_changes
+            added = {mod["filename"]: stage / mod["filename"] for mod in resolved.values()}
+            added.update({target.name: source for source, target in changes})
+            check_mod_changes(profile, [source.name for source, _ in changes], added)
             moved = []
             switched = []
             try:
@@ -836,6 +923,9 @@ class Modrinth:
 
         for project in projects:
             follow(project, update=(project, updates[project]) if updates else None)
+        # Version changes compute their own final set, including disabled downloads.
+        if not replacing:
+            self.check_activation(profile, installed, resolved, changes)
         return changes, (resolved, files)
 
     def plan_toggle(self, profile, filename):
@@ -848,7 +938,9 @@ class Modrinth:
         if filename.endswith(".disabled"):
             if tracked is not None:
                 return self.plan_enable(profile, [tracked])
-            return [(path, path.with_suffix(""))], ({}, {})
+            changes = [(path, path.with_suffix(""))]
+            self.check_activation(profile, installed, {}, changes)
+            return changes, ({}, {})
         names = [(path, path.with_name(path.name + ".disabled"))]
         if tracked is not None:
             dependents = defaultdict(list)
@@ -900,14 +992,18 @@ class Modrinth:
         installed = self.installed(profile)
         entry = next((key for key, mod in installed.items()
                       if mod["filename"].casefold() == filename.removesuffix(".disabled").casefold()), None)
+        from local_mods import check_mod_changes
+        check_mod_changes(profile, [filename], {})
         if entry is None:
+            finish_operation()
             path.unlink()
             return
-        dependents = [mod["title"] for mod in installed.values() if entry in mod["requires"]]
+        dependents = [mod["title"] for mod in installed.values() if entry in mod.get("requires", ())]
         if dependents:
             raise LauncherError("Этот файл нужен модам: " + ", ".join(dependents))
         with tempfile.TemporaryDirectory(prefix="mod-remove-", dir=profile.directory) as staging:
             staged = Path(staging) / filename
+            finish_operation()
             path.rename(staged)
             del installed[entry]
             try:

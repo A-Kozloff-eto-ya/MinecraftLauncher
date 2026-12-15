@@ -4,6 +4,7 @@ import gzip
 import re
 import struct
 import tempfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,6 +19,7 @@ class World:
     version: str | None
     data_version: int | None
     modified: float
+    damaged: bool = False
 
 
 class WorldMetadata:
@@ -51,17 +53,19 @@ class WorldMetadata:
     def value(self, kind, path, depth):
         if depth > 64:
             raise ValueError("Слишком глубоко вложенные поля.")
-        wanted = path in {("Data", "LevelName"), ("Data", "DataVersion"), ("Data", "Version", "Name")}
         sizes = {1: 1, 2: 2, 3: 4, 4: 8, 5: 4, 6: 8}
         if kind in sizes:
             data = self.read(sizes[kind])
-            if wanted and kind == 3:
+            if path == ("Data", "DataVersion") and kind == 3:
                 self.fields[path] = struct.unpack(">i", data)[0]
+            elif path in (("Data", "LastPlayed"), ("Data", "RandomSeed")) and kind == 4:
+                # Early saves can predate LevelName and DataVersion.
+                self.fields[path] = struct.unpack(">q", data)[0]
         elif kind in (7, 11, 12):
             self.read(self.number("i") * {7: 1, 11: 4, 12: 8}[kind])
         elif kind == 8:
             value = self.string()
-            if wanted:
+            if path in (("Data", "LevelName"), ("Data", "Version", "Name")):
                 self.fields[path] = value
         elif kind == 9:
             item_kind, count = self.number("B"), self.number("i")
@@ -71,30 +75,43 @@ class WorldMetadata:
                 self.read(count * sizes[item_kind])
             else:
                 for _ in range(count):
-                    self.value(item_kind, (), depth + 1)
+                    self.value(item_kind, (*path, None), depth + 1)
         elif kind == 10:
             self.compound(path, depth)
         else:
             raise ValueError("Неизвестный тип NBT.")
 
 
-def read_world(path: Path) -> World:
+def level_fields(source):
+    """Read the whole NBT compound, including the gzip trailer, before trusting a save."""
+    try:
+        with gzip.GzipFile(fileobj=source, mode="rb") as stream:
+            parser = WorldMetadata(stream)
+            if parser.number("B") != 10:
+                raise ValueError
+            parser.string()
+            parser.compound()
+            if stream.read(1) or not parser.fields:
+                raise ValueError
+            return parser.fields
+    except (OSError, EOFError, ValueError, zlib.error) as exc:
+        raise LauncherError("Не удалось прочитать данные мира в level.dat.") from exc
+
+
+def read_world(path: Path, *, strict=False) -> World:
     metadata = path / "level.dat"
     if not path.is_dir() or is_link(path) or not metadata.is_file() or is_link(metadata):
         raise LauncherError(f"В папке {path.name} нет level.dat сохранения Minecraft Java.")
-    fields = {}
     try:
-        with gzip.open(metadata, "rb") as stream:
-            parser = WorldMetadata(stream)
-            if parser.number("B") == 10:
-                parser.string()
-                parser.compound()
-                fields = parser.fields
-    except (OSError, EOFError, ValueError):
-        pass
+        with metadata.open("rb") as source:
+            fields = level_fields(source)
+    except (OSError, LauncherError) as exc:
+        if strict:
+            raise LauncherError(f"Не удалось прочитать level.dat в папке «{path.name}».") from exc
+        fields = {}
     return World(path, str(fields.get(("Data", "LevelName")) or path.name),
                  fields.get(("Data", "Version", "Name")), fields.get(("Data", "DataVersion")),
-                 metadata.stat().st_mtime)
+                 metadata.stat().st_mtime, damaged=not fields)
 
 
 def saved_worlds(profile) -> list[World]:
@@ -104,6 +121,10 @@ def saved_worlds(profile) -> list[World]:
     worlds = []
     for path in directory.iterdir():
         try:
+            if (path.is_dir() and not is_link(path) and not (path / "level.dat").exists()
+                    and ((path / "level.dat_old").is_file() or (path / "region").is_dir())):
+                worlds.append(World(path, path.name, None, None, path.stat().st_mtime, damaged=True))
+                continue
             worlds.append(read_world(path))
         except (OSError, LauncherError):
             continue
@@ -129,6 +150,8 @@ def import_world(profile, world: World, name: str):
 
 
 def world_compatibility(game, profile, world: World) -> tuple[str, str]:
+    if world.damaged:
+        return "block", "Не удалось прочитать level.dat. Выбери исправную резервную копию."
     if world.version == profile.version:
         return "ok", ""
     target_data = game.world_version(profile)
@@ -139,12 +162,12 @@ def world_compatibility(game, profile, world: World) -> tuple[str, str]:
         source, target = (tuple(map(int, item.split("."))) for item in (world.version, profile.version))
         comparison = (source > target) - (source < target)
     else:
-        return "warn", "Совместимость мира определить не удалось. Minecraft попытается открыть копию."
+        return "warn", "Совместимость мира определить не удалось. При открытии Minecraft может изменить сохранение."
     label = world.version or f"DataVersion {world.data_version}"
     if comparison > 0:
         return "block", f"Мир сохранён в более новой версии ({label}). Для Minecraft {profile.version} импорт заблокирован."
     if comparison < 0:
-        return "warn", f"Мир сохранён в {label}. Minecraft {profile.version} может обновить его копию при открытии."
+        return "warn", f"Мир сохранён в {label}. После открытия в Minecraft {profile.version} он может перестать работать в прежней версии."
     return "ok", ""
 
 

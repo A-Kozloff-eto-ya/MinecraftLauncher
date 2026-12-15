@@ -1,5 +1,7 @@
 import json
 import io
+import gzip
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,9 +9,12 @@ from unittest.mock import patch, MagicMock
 from zipfile import ZipFile
 
 from desktop import Desktop
+from build_archives import export_build
 from game_diagnostics import diagnose_game
 from launcher_core import LauncherError
 from local_mods import check_manifests
+from operation import OperationCancelled
+from world_fixture import level_data, playable_level
 
 
 class BuildToolsTest(unittest.TestCase):
@@ -26,7 +31,7 @@ class BuildToolsTest(unittest.TestCase):
     def test_backup_survives_purge_and_restores_without_overwriting(self):
         folder = self.p.directory / "saves" / "Village"
         folder.mkdir(parents=True)
-        (folder / "level.dat").write_bytes(b"world data")
+        (folder / "level.dat").write_bytes(level_data())
         (folder / "session.lock").write_bytes(b"lock")
         other = self.app.store.create(name="Second", version="1.21.1", loader="fabric")
         self.app._changes(other)
@@ -40,7 +45,7 @@ class BuildToolsTest(unittest.TestCase):
             self.app._cmd_restore_world(other.id, key, "Copy")
         self.app._cmd_restore_world(other.id, key, "Restored")
         path = other.directory / "saves" / "Restored"
-        self.assertEqual((path / "level.dat").read_bytes(), b"world data")
+        self.assertEqual((path / "level.dat").read_bytes(), level_data())
         self.assertFalse((path / "session.lock").exists())
         self.app._cmd_delete_backup(key)
         self.assertEqual(self.app._cmd_backups(), [])
@@ -54,6 +59,309 @@ class BuildToolsTest(unittest.TestCase):
         with self.assertRaises(LauncherError):
             self.app._cmd_restore_world(self.id, key, "Restored")
         self.assertFalse((self.p.directory / "saves" / "Restored").exists())
+
+    def make_world(self):
+        world = self.p.directory / "saves" / "Village"
+        (world / "region").mkdir(parents=True)
+        (world / "region/r.0.0.mca").write_bytes(b"old")
+        (world / "level.dat").write_bytes(level_data())
+        return world
+
+    def test_quick_play_crash_points_to_exact_archive_once(self):
+        self.make_world()
+        key = self.app._cmd_world_backup(self.id, "Village")
+        proc = MagicMock()
+        proc.poll.return_value = 1
+        with (patch.object(self.app.game, "quick_play_supported", return_value=True),
+              patch.object(self.app.game, "launch", return_value=(proc, None, True)) as launch,
+              patch.object(self.app, "_pin", return_value=self.p)):
+            self.app._cmd_play(self.id, skin_service=False, world="Village", world_mode="original")
+            self.assertEqual(self.app._cmd_activity()["worldBackup"], key)
+            self.assertNotIn("worldBackup", self.app._cmd_activity())
+            proc.poll.return_value = 0
+            self.app._cmd_play(self.id, skin_service=False, world="Village", world_mode="original")
+            self.assertNotIn("worldBackup", self.app._cmd_activity())
+            proc.poll.return_value = 1
+            launch.return_value = (proc, None, False)
+            self.app._cmd_play(self.id, skin_service=False)
+            self.assertNotIn("worldBackup", self.app._cmd_activity())
+
+    def test_quick_play_guards_original_and_launches_a_separate_world(self):
+        world = self.make_world()
+        (world / "level.dat").write_bytes(playable_level())  # 1.20.1 into 1.21.1
+        (world.parent / "Village (копия)").mkdir()
+        proc = MagicMock()
+        proc.poll.return_value = 0
+        with (patch.object(self.app.game, "quick_play_supported", return_value=True),
+              patch.object(self.app.game, "installed_version", return_value="test"),
+              patch("launcher_core.minecraft.command.get_minecraft_command", return_value=["java.exe"]) as command,
+              patch("launcher_core.subprocess.Popen", return_value=proc) as launch,
+              patch.object(self.app, "_pin", return_value=self.p)):
+            self.assertEqual(self.app._cmd_worlds(self.id)["worlds"][0]["state"], "warn")
+            with self.assertRaisesRegex(LauncherError, "оригинала"):
+                self.app._cmd_play(self.id, skin_service=False, world="Village")
+            launch.assert_not_called()
+            self.app._cmd_play(self.id, skin_service=False, world="Village", world_mode="copy")
+            copy = world.parent / command.call_args.args[2]["quickPlaySingleplayer"]
+            self.assertEqual(copy.name, "Village (копия 2)")
+            self.assertEqual((copy / "level.dat").read_bytes(), playable_level())
+            (copy / "region/r.0.0.mca").write_bytes(b"updated")
+            self.assertEqual((world / "region/r.0.0.mca").read_bytes(), b"old")
+            self.app._cmd_play(self.id, skin_service=False, world="Village", world_mode="original")
+            self.assertEqual(command.call_args.args[2]["quickPlaySingleplayer"], "Village")
+            self.assertTrue(self.app._cmd_backups())
+
+    def test_copy_can_cancel_install_and_retries_leave_no_duplicates(self):
+        world = self.make_world()
+        def cancel(*args, **kwargs):
+            self.assertTrue(self.app.operation.request_cancel())
+            raise LauncherError("Offline")
+
+        with (patch.object(self.app.game, "quick_play_supported", return_value=True),
+              patch.object(self.app, "_pin", return_value=self.p),
+              patch.object(self.app.game, "installed_version", return_value=None),
+              patch.object(self.app.game, "install", side_effect=cancel) as install):
+            with self.assertRaises(OperationCancelled):
+                self.app._cmd_play(self.id, False, "Village", "copy")
+            install.side_effect = LauncherError("Offline")
+            for _ in range(2):
+                with self.assertRaisesRegex(LauncherError, "Offline"):
+                    self.app._cmd_play(self.id, False, "Village", "copy")
+            self.assertEqual(list(world.parent.iterdir()), [world])
+
+    def test_java_failure_rolls_back_only_an_untouched_copy(self):
+        world = self.make_world()
+        copy = world.parent / "Village (копия)"
+        def fail(*args, **kwargs):
+            self.assertTrue((copy / "level.dat").exists())
+            if changed:
+                (copy / "region/r.0.0.mca").write_bytes(b"new")
+            raise OSError("Java failed")
+
+        with (patch.object(self.app.game, "quick_play_supported", return_value=True),
+              patch.object(self.app, "_pin", return_value=self.p),
+              patch.object(self.app.game, "installed_version", return_value="test"),
+              patch("launcher_core.minecraft.command.get_minecraft_command", return_value=["java.exe"]),
+              patch("launcher_core.subprocess.Popen", side_effect=fail)):
+            for changed in (False, True):
+                with self.assertRaisesRegex(OSError, "Java failed"):
+                    self.app._cmd_play(self.id, False, "Village", "copy")
+                self.assertEqual(copy.exists(), changed)
+        self.assertEqual((copy / "region/r.0.0.mca").read_bytes(), b"new")
+        self.assertEqual((world / "region/r.0.0.mca").read_bytes(), b"old")
+
+    def test_damaged_world_offers_only_verified_backups_from_its_own_profile(self):
+        world = self.make_world()
+        good = self.app._cmd_world_backup(self.id, "Village")
+        (world / "level.dat").write_bytes(b"truncated")
+        # A previous launcher may already have archived the broken save.
+        bad = self.app._cmd_world_backup(self.id, "Village")
+        other = self.app.store.create(name="Second", version="1.21.1", loader="vanilla")
+        self.app._changes(other)
+        path = other.directory / "saves/Village"
+        path.mkdir(parents=True)
+        (path / "level.dat").write_bytes(level_data())
+        foreign = self.app._cmd_world_backup(other.id, "Village")
+        with (patch.object(self.app.game, "quick_play_supported", return_value=True),
+              patch.object(self.app.game, "launch") as launch,
+              patch.object(self.app, "_pin", return_value=self.p)):
+            for mode in (None, "copy", "original"):
+                with self.assertRaisesRegex(LauncherError, "level.dat"):
+                    self.app._cmd_play(self.id, skin_service=False, world="Village", world_mode=mode)
+            launch.assert_not_called()
+        for preferred in (bad, foreign):
+            recovered = self.app._cmd_world_recovery(self.id, "Village", preferred)
+            self.assertTrue(recovered["fallback"])
+            self.assertEqual(recovered["key"], good)
+        (world / "level.dat").rename(world / "level.dat_old")
+        self.assertTrue(self.app._cmd_worlds(self.id)["worlds"][0]["damaged"])
+        self.app.backups.path(good).write_bytes(b"broken zip")
+        with self.assertRaisesRegex(LauncherError, "исправной"):
+            self.app._cmd_world_recovery(self.id, "Village", bad)
+        self.assertEqual((world / "level.dat_old").read_bytes(), b"truncated")
+
+    def test_recovery_prefers_exact_prelaunch_archive_even_if_there_is_a_newer_one(self):
+        world = self.make_world()
+        first = self.app._cmd_world_backup(self.id, "Village")
+        os.utime(self.app.backups.path(first), (1000000000, 1000000000))
+        (world / "level.dat").write_bytes(level_data("next"))
+        second = self.app._cmd_world_backup(self.id, "Village")
+        self.assertEqual(self.app._cmd_world_recovery(self.id, "Village", first)["key"], first)
+        self.assertEqual(self.app._cmd_world_recovery(self.id, "Village")["key"], second)
+
+    def test_bad_level_never_replaces_good_backup_or_restores_as_healthy(self):
+        world = self.make_world()
+        backups = self.app.backups
+        backups.policy = dict(count=1, days=0, mib=0)
+        self.app._protect(self.p)
+        good = backups.path(backups.list()[0]["key"])
+        os.utime(good, (1000000000, 1000000000))
+        for data in (b"", gzip.compress(b"\x0a\x00\x00\x00"), level_data()[:-4], b"bad gzip"):
+            with self.subTest(data=data[:8]):
+                (world / "level.dat").write_bytes(data)
+                self.app._protect(self.p)
+                self.assertTrue(good.is_file())
+                self.assertEqual(backups.candidates(backups.policy), [])
+                with self.assertRaisesRegex(LauncherError, "level.dat"):
+                    self.app._cmd_restore_world(self.id, backups.list()[0]["key"], "Restored")
+                self.assertFalse((world.parent / "Restored").exists())
+        self.app._cmd_restore_world(self.id, good.stem, "Good")
+        self.assertEqual((world.parent / "Good/level.dat").read_bytes(), level_data())
+
+    def test_purge_keeps_incomplete_world_recoverable_in_trash(self):
+        world = self.make_world()
+        (world / "level.dat").rename(world / "level.dat_old")
+        self.app._cmd_delete(self.id)
+        with self.assertRaisesRegex(LauncherError, "level.dat"):
+            self.app._cmd_purge_build(self.id)
+        self.app._cmd_restore_build(self.id)
+        self.assertEqual((world / "level.dat_old").read_bytes(), level_data())
+        self.assertEqual((world / "region/r.0.0.mca").read_bytes(), b"old")
+        (world / "level.dat").touch()
+        self.app._cmd_delete(self.id)
+        with self.assertRaisesRegex(LauncherError, "level.dat"):
+            self.app._cmd_purge_build(self.id)
+        self.assertIn(self.id, self.app.store.deleted_profiles())
+
+    def test_same_size_and_mtime_do_not_hide_changes_even_in_trash(self):
+        world = self.make_world()
+        region = world / "region/r.0.0.mca"
+        self.app._protect(self.p)
+        stamp = region.stat().st_mtime_ns
+        region.write_bytes(b"two")
+        os.utime(region, ns=(stamp, stamp))
+        self.app._cmd_delete(self.id)
+        self.assertEqual(len(self.app._cmd_backups()), 2)
+        trash = self.app.store.deleted_profiles()[self.id].directory
+        region = trash / region.relative_to(self.p.directory)
+        region.write_bytes(b"new")
+        os.utime(region, ns=(stamp, stamp))
+        self.app._cmd_purge_build(self.id)
+        contents = []
+        for row in self.app._cmd_backups():
+            with ZipFile(self.app.backups.path(row["key"])) as archive:
+                contents.append(archive.read("save/region/r.0.0.mca"))
+        self.assertCountEqual(contents, [b"old", b"two", b"new"])
+
+    def test_failed_zip_verification_stops_purge(self):
+        self.make_world()
+        self.app._cmd_delete(self.id)
+        with patch("world_backups.matches_world", return_value=False), self.assertRaises(LauncherError):
+            self.app._cmd_purge_build(self.id)
+        self.assertIn(self.id, self.app.store.deleted_profiles())
+        self.assertEqual(len(self.app._cmd_backups()), 1)
+
+    def test_verify_detects_damaged_region_and_protects_older_copy(self):
+        world = self.make_world()
+        self.app._protect(self.p)
+        backups = self.app.backups
+        previous = backups.path(backups.list()[0]["key"])
+        os.utime(previous, (1000000000, 1000000000))
+        (world / "level.dat").write_bytes(level_data("next"))
+        self.app._protect(self.p)
+        key = backups.list()[0]["key"]
+        self.app._cmd_verify_backup(key)
+        path = backups.path(key)
+        with ZipFile(path) as archive:
+            data = [(item.filename, archive.read(item)) for item in archive.infolist()]
+        with ZipFile(path, "w") as archive:
+            for name, content in data:
+                archive.writestr(name, b"region-payload" if name.endswith(".mca") else content)
+        raw = path.read_bytes()
+        self.assertIn(b"region-payload", raw)
+        path.write_bytes(raw.replace(b"region-payload", b"broken-payload"))
+        with self.assertRaises(LauncherError):
+            self.app._cmd_verify_backup(key)
+        self.assertEqual(self.app._cmd_world_recovery(self.id, "Village", key)["key"], previous.stem)
+        backups.policy = dict(count=1, days=0, mib=0)
+        backups.prune()
+        self.assertTrue(previous.exists())
+
+    def test_repacked_archive_missing_region_cannot_displace_complete_copy(self):
+        world = self.make_world()
+        backups = self.app.backups
+        self.app._protect(self.p)
+        previous = backups.path(backups.list()[0]["key"])
+        os.utime(previous, (1000000000, 1000000000))
+        (world / "level.dat").write_bytes(level_data("next"))
+        self.app._protect(self.p)
+        key = backups.list()[0]["key"]
+        path = backups.path(key)
+        with ZipFile(path) as archive:
+            data = {n: archive.read(n) for n in archive.namelist()}
+        for region in (None, b"new"):
+            with ZipFile(path, "w") as archive:
+                for name, content in data.items():
+                    if not name.endswith(".mca"):
+                        archive.writestr(name, content)
+                    elif region:
+                        archive.writestr(name, region)
+            with self.assertRaisesRegex(LauncherError, "Состав"):
+                self.app._cmd_verify_backup(key)
+            with self.assertRaisesRegex(LauncherError, "Состав"):
+                self.app._cmd_restore_world(self.id, key, "Restored")
+            self.assertFalse((world.parent / "Restored").exists())
+            self.assertEqual(self.app._cmd_world_recovery(self.id, "Village", key)["key"], previous.stem)
+            backups.policy = dict(count=1, days=0, mib=0)
+            backups.prune()
+            self.assertTrue(previous.exists())
+
+        meta = json.loads(data["world.json"])
+        meta.pop("contentIndex")
+        data["world.json"] = json.dumps(meta)
+        with ZipFile(path, "w") as archive:
+            for name, content in data.items():
+                archive.writestr(name, content)
+        self.app._cmd_restore_world(self.id, key, "Legacy")
+        self.assertEqual((world.parent / "Legacy/region/r.0.0.mca").read_bytes(), b"old")
+        backups.prune()
+        self.assertTrue(previous.exists())
+
+    def test_manual_backup_closes_cancellation_window_before_publishing(self):
+        self.make_world()
+        rename = Path.rename
+        accepted = []
+
+        def finish(path, destination):
+            if path.name == "backup.zip":
+                accepted.append(self.app.operation.request_cancel())
+            return rename(path, destination)
+
+        with patch.object(Path, "rename", finish):
+            key = self.app._cmd_world_backup(self.id, "Village")
+        self.assertEqual(accepted, [False])
+        self.app._cmd_verify_backup(key)
+
+    def test_verify_does_not_accept_world_fields_nested_in_an_unrelated_list(self):
+        world = self.make_world()
+        nested = b"\x0a\x00\x00\x09\x00\x04List\x0a\x00\x00\x00\x01"
+        (world / "level.dat").write_bytes(gzip.compress(nested + gzip.decompress(level_data())[3:] + b"\x00"))
+        key = self.app._cmd_world_backup(self.id, "Village")
+        with self.assertRaisesRegex(LauncherError, "level.dat"):
+            self.app._cmd_verify_backup(key)
+
+    def test_directory_error_aborts_export_and_both_copy_paths(self):
+        world = self.make_world()
+        archive = self.root / "backup.zip"
+        archive.write_bytes(b"previous")
+        scan = os.scandir
+
+        def denied(path):
+            if str(path) == str(world / "region"):
+                raise PermissionError(13, "access denied", str(path))
+            return scan(path)
+
+        with patch("os.scandir", side_effect=denied):
+            with self.assertRaisesRegex(LauncherError, "region"):
+                export_build(self.p, archive, True, lambda _: None)
+            with self.assertRaisesRegex(LauncherError, "region"):
+                self.app._cmd_copy(self.id, "Copy", True)
+            with self.assertRaisesRegex(LauncherError, "region"):
+                self.app._cmd_world_copy(self.id, "Village", self.id, "Other")
+        self.assertEqual(archive.read_bytes(), b"previous")
+        self.assertEqual(list(self.app.store.root.iterdir()), [self.p.directory])
+        self.assertFalse((world.parent / "Other").exists())
+        self.assertFalse(list(self.root.glob(".build-export-*")))
 
     def test_stats_and_java_survive_restart(self):
         exe = self.root / "java.exe"
@@ -79,6 +387,29 @@ class BuildToolsTest(unittest.TestCase):
             self.assertIn("example", diagnose_game(self.p.directory,"")["advice"])
             path.unlink()
 
+    def test_large_mod_list_defers_local_icons_and_limits_batches(self):
+        from PIL import Image
+        from mod_cache import image_data
+        icon = io.BytesIO()
+        Image.new("RGB", (16, 16), "blue").save(icon, "PNG")
+        for i in range(101):
+            with ZipFile(self.p.mods_dir / f"demo{i}.jar", "w") as archive:
+                archive.writestr("fabric.mod.json", json.dumps(dict(
+                    id=f"demo{i}", version="1", schemaVersion=1, icon="icon.png")))
+                archive.writestr("icon.png", icon.getvalue())
+        with patch("desktop_mods.image_data", wraps=image_data) as encode:
+            self.assertEqual(self.app._cmd_mods(self.id, catalog_only=True), [])
+            rows = self.app._cmd_mods(self.id, lazy_icons=True)
+            self.assertEqual(len(rows), 101)
+            self.assertTrue(all(row["lazyIcon"] and not row["icon"] for row in rows))
+            encode.assert_not_called()
+            icons = self.app._cmd_mod_icons(self.id, ["demo100.jar", "missing.jar"])
+            self.assertEqual(list(icons), ["demo100.jar"])
+            self.assertTrue(icons["demo100.jar"].startswith("data:image/png;base64,"))
+            encode.assert_called_once()
+            with self.assertRaises(LauncherError):
+                self.app._cmd_mod_icons(self.id, [row["file"] for row in rows[:25]])
+
     def test_nested_fabric_and_disk_cache(self):
         def mod(key, **params):
             return json.dumps(dict(schemaVersion=1, id=key, version="1.0", **params))
@@ -92,8 +423,6 @@ class BuildToolsTest(unittest.TestCase):
         self.assertEqual(check_manifests(self.p, {path.name:path}, preview=True, scan=True), {})
         first = self.app._cmd_mods(self.id)
         reopened = Desktop(self.root, None)
-        from mod_cache import inspect_mod_file
-        inspect_mod_file.cache_clear()
         with patch("mod_cache.read_mod", side_effect=AssertionError):
             self.assertEqual(first, reopened._cmd_mods(self.id))
 
@@ -115,6 +444,19 @@ class BuildToolsTest(unittest.TestCase):
             with self.assertRaises(LauncherError):
                 check(host, jar("lib"))
             check(host, jar("lib","2.1"))
+            host.replace(p.mods_dir / "host.jar")
+            (self.root / "lib.jar").replace(p.mods_dir / "lib.jar")
+            with self.assertRaisesRegex(LauncherError, "lib"):
+                self.app.api.remove(p, "lib.jar")
+            changes, plan = self.app.api.plan_toggle(p, "lib.jar")
+            with self.assertRaisesRegex(LauncherError, "lib"):
+                self.app.api.toggle(p, changes, plan, lambda _: None)
+            (p.mods_dir / "host.jar").rename(p.mods_dir / "host.jar.disabled")
+            self.app.api.remove(p, "lib.jar")
+            changes, plan = self.app.api.plan_toggle(p, "host.jar.disabled")
+            with self.assertRaisesRegex(LauncherError, "lib"):
+                self.app.api.toggle(p, changes, plan, lambda _: None)
+            (p.mods_dir / "host.jar.disabled").unlink()
 
     def test_catalog_search_filters_and_paging(self):
         for kind, category in (("mod", "game-mechanics"), ("modpack", "quests"),
@@ -209,17 +551,16 @@ class BuildToolsTest(unittest.TestCase):
             self.assertFalse(list(self.root.glob(".launcher-pack-*")))
 
     def test_backup_cleanup_keeps_manual_and_last_automatic_per_world(self):
-        import os
         root = self.p.directory / "saves"
         for name in ("A", "B"):
             world = root / name
             world.mkdir(parents=True)
-            (world / "level.dat").write_bytes(b"first")
+            (world / "level.dat").write_bytes(level_data("first"))
         self.app._protect(self.p)
         manual = self.app._cmd_world_backup(self.id, "A")
         for row in self.app._cmd_backups():
             os.utime(self.app.backups.path(row["key"]), (1000000000, 1000000000))
-        (root / "A/level.dat").write_bytes(b"second")
+        (root / "A/level.dat").write_bytes(level_data("second"))
         self.app._protect(self.p)
         policy = dict(count=1, days=0, mib=0)
         self.assertEqual(self.app._cmd_retention(policy)["count"], 1)
@@ -228,7 +569,7 @@ class BuildToolsTest(unittest.TestCase):
         self.assertEqual(len(self.app._cmd_backups()),4)
         new = Desktop(self.root,None)
         self.assertEqual(new._cmd_retention(), policy)
-        (root / "A/level.dat").write_bytes(b"third file")
+        (root / "A/level.dat").write_bytes(level_data("third file"))
         new._protect(self.p)
         remaining = new._cmd_backups()
         self.assertEqual(len(remaining),3)
@@ -238,21 +579,20 @@ class BuildToolsTest(unittest.TestCase):
             new._cmd_retention(dict(count=-1,days=0,mib=0), True)
 
     def test_cleanup_after_batch_preserves_reverted_world_and_checks_size(self):
-        import os
         saves = self.p.directory / "saves"
         for name in ("A", "B"):
             (saves / name).mkdir(parents=True)
-            (saves / name / "level.dat").write_bytes(os.urandom(600000))
+            (saves / name / "level.dat").write_bytes(level_data(name, os.urandom(600000)))
         self.app._protect(self.p)
         backups = self.app.backups
         b = saves / "B/level.dat"
         original, mtime = b.read_bytes(), b.stat().st_mtime_ns
-        b.write_bytes(b"new")
+        b.write_bytes(level_data("new"))
         self.app._protect(self.p)
         self.assertEqual(self.app._cmd_retention(dict(count=0, days=0, mib=1))["count"], 1)
         b.write_bytes(original)
         os.utime(b, ns=(mtime, mtime))
-        (saves / "A/level.dat").write_bytes(b"changed")
+        (saves / "A/level.dat").write_bytes(level_data("changed"))
         backups.policy = dict(count=1, days=0, mib=0)
         with patch.object(backups, "prune", wraps=backups.prune) as prune:
             self.app._protect(self.p)
@@ -266,7 +606,7 @@ class BuildToolsTest(unittest.TestCase):
     def test_invalid_newest_copy_never_evicts_previous(self):
         world = self.p.directory / "saves/A"
         world.mkdir(parents=True)
-        for data in (b"original", b"changed world"):
+        for data in (level_data("original"), level_data("changed world")):
             (world / "level.dat").write_bytes(data)
             self.app._protect(self.p)
         backups = self.app.backups

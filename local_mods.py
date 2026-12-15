@@ -17,7 +17,7 @@ import rarfile
 
 from build_archives import archive_path, zip_members
 from build_profiles import is_link
-from launcher_core import LauncherError, Profile, safe_filename
+from launcher_core import LauncherError, Modrinth, Profile, safe_filename
 from operation import checked_chunks, checkpoint, finish_operation, publish_output, stream_digest, zip_file
 
 
@@ -157,6 +157,43 @@ def check_manifests(profile, incoming, *, preview=False, scan=False):
     return {}
 
 
+def check_mod_changes(profile, removed, added):
+    """Block new dependency failures, while permitting repairs to an already broken pack."""
+    if profile.loader not in ("fabric", "forge", "neoforge"):
+        return
+    directory = profile.mods_dir
+    if directory.exists() and is_link(directory):
+        raise LauncherError("Папка модов является ссылкой.")
+    removed = {name.casefold() for name in removed if name.lower().endswith(".jar")}
+    added = {name: path for name, path in added.items() if name.lower().endswith(".jar")}
+    if not removed and not added:
+        return
+    before = {path.name: path for path in directory.iterdir()
+              if path.suffix.casefold() == ".jar" and path.is_file()}
+    after = {name: path for name, path in before.items() if name.casefold() not in removed} | added
+    if not after:
+        return
+    from fabric_compat import FabricChecks
+    from forge_compat import check_forge
+    fabric = FabricChecks(profile, None)
+    cache = {}
+
+    def problems(files):
+        result = {}
+        if profile.loader == "fabric":
+            fabric.check_import(files, preview=True, scan=True, violations=result)
+        else:
+            check_forge(profile, files, files, True, violations=result, cache=cache)
+        return result
+
+    proposed = problems(after)
+    if proposed:
+        existing = problems(before)
+        for problem, message in proposed.items():
+            if problem not in existing:
+                raise LauncherError(message + " Изменение отменено. Проверь зависимости модов.")
+
+
 class ModImport:
     def __init__(self, profile):
         self.profile = profile
@@ -220,6 +257,17 @@ class ModImport:
         if not incoming:
             return
         issues = check_manifests(self.profile, incoming, preview=preview)
+        # A local JAR may be named by a catalog exclusion even without a project ID.
+        if self.profile.mods_receipt.is_file():
+            from mod_versioning import catalog_conflicts
+            installed = Modrinth().installed(self.profile)
+            active = {key for key, entry in installed.items()
+                      if (self.profile.mods_dir / entry["filename"]).is_file()}
+            for conflict in catalog_conflicts(installed, active, (), (), added_files=incoming):
+                if not preview:
+                    raise conflict
+                for name in conflict.files:
+                    issues[name] = ("block", str(conflict))
         if preview:
             for index, entry in enumerate(entries):
                 if entry.staged == incoming.get(entry.relative.name) and entry.relative.name in issues:

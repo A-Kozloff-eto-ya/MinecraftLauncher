@@ -6,79 +6,25 @@ import {catalogKinds,catalogFilters} from './pack_catalog.js';
 import {createUpdater} from './updater.js';
 import {alignOverlayPixel,closeSelect,mountSelects} from './overlays.js';
 import {AvatarView} from './avatar_view.js';
-import {ModList} from './mod_list.js';
+import {createCatalog} from './catalog.js';
+import {createModContent} from './mod_content.js';
+import {attr,checkbox,collator,cover,empty,esc,field,fold,foot,head,ico,input,loaderNames,
+        loaders,loading,logo,media,opt,search,section,select} from './ui.js';
 import {renderRichText,summaryText,catalogText} from './rich_text.js';
 
 const $=(s,r=document)=>r.querySelector(s), main=$('#main'), dialog=$('#dialog'), menu=$('#context-menu');
 const updateDialog=$('#update-dialog');
-const esc=(x='')=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-const icons={
- sun:'M12 7a5 5 0 1 1 0 10 5 5 0 1 1 0-10M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
- clock:'M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18M12 7v5l4 2',
- cube:'M12 2.8 21 7.5v9L12 21.3 3 16.5v-9L12 2.8Z M3 7.5l9 4.8 9-4.8m-9 4.8v9',
- play:'M7 4l13 8-13 8z', plus:'M12 4v16M4 12h16', left:'m15 6-6 6 6 6', right:'m9 6 6 6-6 6',
- compass:'M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19Z M16.3 7.7l-2.7 5.9-5.9 2.7 2.7-5.9Z',
- shirt:'m8 3-5.5 3.3L1.7 11 6 13l1.5-2v10h9V11l1.5 2 4.3-2-.8-4.7L16 3c-1.6 3.9-6.4 3.9-8 0Z',
- settings:'M9 4l1-2h4l1 2 2 1 2-.4 2 3.5-1.4 1.6v2.6l1.4 1.7-2 3.5-2-.4-2 1-1 2h-4l-1-2-2-1-2 .4-2-3.5 1.4-1.7V9.7L3 8.1l2-3.5 2 .4z M12 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
- search:'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm5 11.5 4.5 4.5',
- down:'m6 9 6 6 6-6', up:'m6 15 6-6 6 6', close:'m6 6 12 12M18 6 6 18', minimize:'M4 12h16', maximize:'M4 4h16v16H4z',
- download:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5', upload:'M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5',
- folder:'M3 19V5h6l2 3h10v11z', grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
- list:'M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1',
- ring:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z', check:'m5 12 4 4L19 6',
- fabric:'M4 19 18 5m-8 8V8l5-5h6v6l-5 5H9m-3 3v-4',
- forge:'M3 7h18l-3.8 5-4 1.5v3L17 20H7l3.8-3.5v-3L6 12 3 7z',
- neoforge:'m12 2 .8 3.2L16 6l-3.2.8-.8 3.2-.8-3.2L8 6l3.2-.8L12 2ZM3 10h6m6 0h6l-4 4-4 1v2l4 3H7l4-3v-2l-4-1-4-4Z',
- sliders:'M4 7h16M4 17h16m-12-3v6m8-16v6', refresh:'M20 5v5h-5m5 0a8 8 0 1 0 .1 5',
- box:'M3 4h18v16H3zM3 10h18m-12 5h6', file:'M5 3h9l5 5v13H5zM14 3v6h5M8 13h8m-8 4h8',
- more:'M5 12h.2M12 12h.2M19 12h.2', trash:'M4 6h16M9 6V3h6v3m3 0-1 15H7L6 6m4 4v7m4-7v7',
- warning:'M12 3 2 21h20L12 3Zm0 6v5m0 3v.2',
- walk:'M13 4a1.5 1.5 0 1 0 0 .1M6 11l4-3h3l3 4 3 1M9 21l3-6-2-2 2-5m0 7 4 2 1 4',
- pause:'M9 5v14m6-14v14',
-};
-const ico=(k,extra='')=>`<svg ${extra} viewBox="0 0 24 24" fill="${k==='triangle'?'currentColor':'none'}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[k==='triangle'?'play':k]||icons.cube}"/></svg>`;
-const logo='<img class="brand-mark" src="brand/256.png" alt="" aria-hidden="true" draggable="false">';
-const attr=(a,k)=>`data-do="${a}"${k===undefined?'':` data-key="${esc(k)}"`}`;
 const mutate=new Set(['coverEdit','play','playWithoutSkins','create','createModded','importBuild','install','skinAdd','skinCopy','skinEdit','skinCape','skinNoCape','skinDelete','skinEquip','saveSettings','versions','edit','copy','exportBuild','delete','repair','importMods','toggleMod','removeMod','switchModVersion','undoModVersion','bulkModUpdates','recognizeMod']);
-for(const name of ['worldPlay','worldCopy','worldRestore','worldSave','deleteBackup','historyUndo','packPlan','restoreBuild','purgeBuild','importPreferences','exportPreferences'])mutate.add(name);
+for(const name of ['worldPlay','worldCopy','worldRestore','recoverWorld','worldSave','deleteBackup','historyUndo','packPlan','restoreBuild','purgeBuild','importPreferences','exportPreferences'])mutate.add(name);
 const btn=(label,glyph,a,key,kind='',disabled=false,title=label)=>`<button type="button" class="btn ${kind}" ${attr(a,key)} ${mutate.has(a)?'data-lock':''} ${disabled||mutate.has(a)&&locked()?'disabled':''} title="${esc(title)}" aria-label="${esc(title)}">${glyph?ico(glyph):''}${label?`<span class="btn-label">${esc(label)}</span>`:''}</button>`;
-const field=(label,content,full=false)=>`<label class="field${full?' full':''}"><span>${esc(label)}</span>${content}</label>`;
-const input=(id,value='',other='')=>`<input id="${id}" value="${esc(value)}" ${other}>`;
-const search=(id,ph,value)=>`<label class="search">${ico('search')}<input id="${id}" type="search" aria-label="${esc(id==='library-search'?'Поиск сборок':ph)}" placeholder="${esc(ph)}" value="${esc(value)}"></label>`;
-const opt=(v,l,a)=>`<option value="${esc(v)}" ${v===a?'selected':''}>${esc(l)}</option>`;
-const select=(id,pairs,active,label)=>`<select id="${id}" ${label?`aria-label="${esc(label)}"`:''}>${pairs.map(([v,l])=>opt(v,l,active)).join('')}</select>`;
-const empty=(g,t,p,a='')=>`<div class="surface empty-box">${ico(g)}<h3>${esc(t)}</h3><p>${esc(p)}</p>${a}</div>`;
-const loading=(action='')=>`<div class="empty-box pending" role="status"><span class="spinner"></span><p>Загрузка…</p>${action}</div>`;
-// Retain the last painted rows during short refreshes. They cannot be activated with stale data.
-function pendingResults(root,action=''){
- if(!root)return;
- if(!root.querySelector(':scope > .pending')){
-  for(const node of root.children)node.inert=true;
-  root.insertAdjacentHTML('afterbegin',loading(action));
- }
-}
-const loaders={vanilla:'Vanilla',fabric:'Fabric',forge:'Forge',neoforge:'NeoForge'};
-const loaderNames={...loaders,vanilla:'Без модов (Vanilla)'};
-const fold=text=>String(text??'').toLocaleLowerCase('ru').replaceAll('ё','е');
-const collator=new Intl.Collator('ru',{numeric:true,sensitivity:'base'});
-const cover=(p,cls='')=>`<span class="instance-icon ${Object.hasOwn(loaders,p?.loader)?p.loader:''} ${cls}">${p?.cover?.icon?`<img width="40" height="40" alt="" src="${esc(p.cover.icon)}">`:ico(p?.loader)}</span>`;
-function media(raw) {
- if(typeof raw!=='string') return '';
- if(/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(raw)) return raw;
- try { const u=new URL(raw);return u.origin==='https://cdn.modrinth.com'?u.href:''; } catch{return '';}
-}
-function modIcon(url,name){
- const src=media(url);
- return `<span class="mod-image" aria-hidden="true"><span class="mod-initial">${esc(name?.slice(0,1)||'M')}</span>${src?`<img width="52" height="52" loading="lazy" decoding="async" alt="" src="${esc(src)}">`:''}</span>`;
-}
 const routes={home:['Играть','play'],discover:['Каталог','compass'],skins:['Персонаж','shirt'],settings:['Настройки','settings'],detail:['Сборка','cube']};
 const s={route:'home',detail:null,tab:'overview',profiles:[],recent:[],selected:null,nickname:'Player',activity:{},reduceMotion:false,
  query:'',sort:'recent',view:'grid',target:'', catalog:{...catalogFilters('mod'),serial:0,hits:[],seen:new Set(),installed:new Set(),total:0,offset:0},
  mods:null,modUndo:null,modQuery:'',modNames:new Set(),modConflictJump:null,appearance:null,look:null,avatar:{},walking:true};
-let history=[['home',null]], index=0, toastTimer, cancelModal, lastActivity, searchTimer, booted=false;
+let history=[['home',null]], index=0, toastTimer, cancelModal, lastActivity, booted=false;
 const by=id=>s.profiles.find(p=>p.id===id), selected=()=>by(s.selected), current=()=>by(s.detail);
 const locked=()=>Boolean(s.activity.running||s.activity.busy);
-const tracked=new Set(['world_copy','restore_world','world_backup','pack_plan','purge_build','versions','create','play','repair','copy','delete','import_build','export_build','import_mods','export_mods',
+const tracked=new Set(['world_copy','world_recovery','restore_world','world_backup','verify_backup','pack_plan','purge_build','versions','create','play','repair','copy','delete','import_build','export_build','import_mods','export_mods',
  'project','install','toggle_mod','remove_mod','mod_versions','mod_recognize','mod_version_plan','mod_version_undo','mod_updates','mod_updates_plan','commit','skin_add','skin_copy_default','skin_edit','skin_cape','skin_delete','skin_equip','settings']);
 let outstanding=0,pollTimer,observing=false;
 function scheduleActivity(delay){
@@ -127,6 +73,14 @@ function paintCancel(){
   if(note.textContent!==text)note.textContent=text;
  }
 }
+const pendingFailures=[];
+function presentFailure(){
+ if(dialog.open||updateDialog.open||!pendingFailures.length)return;
+ const {profile,report}=pendingFailures.shift();
+ showFailure(profile,report);
+}
+dialog.addEventListener('close',presentFailure);
+updateDialog.addEventListener('close',presentFailure);
 function activity(a){
  if(!a)return;
  const finished=s.activity.running&&!a.running;
@@ -143,7 +97,10 @@ function activity(a){
  paintCancel();actions.paintJob(a);
  if(a?.failed){
   const p=by(a.failed);
-  if(p&&a.diagnosis&&!dialog.open&&!updateDialog.open)showFailure(p,a);
+  if(p&&a.diagnosis){
+   pendingFailures.push({profile:p,report:a});
+   presentFailure();
+  }
   else notify([a.exitMessage||message,a.diagnosis?.title].filter(Boolean).join(' '),true);
  }
 }
@@ -152,8 +109,10 @@ function showFailure(p,a){
  const action={settings:'Открыть настройки',memory:'Проверить память',mods:'Проверить моды',repair:'Проверить файлы'}[d.action];
  const extra=action&&!(d.action==='mods'&&p.loader==='vanilla')?
   btn(action,'sliders','diagnosticAction',p.id):'';
+ const recovery=a.worldBackup&&a.worldFolder?'<p>Лаунчер проверит копию перед запуском. Если она повреждена, он поищет другую копию этого мира.</p>'+
+   btn('Восстановить копию мира','refresh','recoverWorld',JSON.stringify({identifier:p.id,folder:a.worldFolder,preferred:a.worldBackup})):'';
  modal(d.title,`<p>${esc(a.exitMessage)}</p><p class="muted">${esc(d.advice)}</p>
-   <div class="row wrap">${extra}${btn('Журнал игры','file','log',p.id)}</div>`,
+    <div class="row wrap">${extra}${btn('Журнал игры','file','log',p.id)}</div>${recovery}`,
    {icon:'warning',eyebrow:p.name+' · '+p.edition,label:'Закрыть'});
  const go=$('[data-do=diagnosticAction]',dialog);
  if(go)go.onclick=async()=>{
@@ -269,193 +228,12 @@ function home(){
   <div id="instances">${libraryRows()}</div></div>
  </section>`;
 }
-const counts=new Intl.NumberFormat('ru',{notation:'compact',maximumFractionDigits:1});
-const catalogAction=(id,installed)=>installed?btn('Установлен','check','none',undefined,'',true):btn('Установить','plus',s.catalog.kind==='mod'?'install':'packPlan',id,'primary');
-function catalogCard(h){
- const installed=s.catalog.installed.has(h.project_id);
- const title=catalogText(h.title);
- return `<article class="surface result catalog-result" data-project="${esc(h.project_id)}" data-installed="${installed}">${modIcon(h.icon_url,title)}
-   <div class="result-details"><button class="result-title truncate" ${attr('project',h.project_id)} title="${esc(title)}">${esc(title)}</button>
-   <small class="muted truncate">${esc(catalogText(h.organization||h.author))}</small><p class="summary">${esc(h.description)}</p>
-   <div class="meta">${h.downloads?`<span title="Скачивания">${ico('download')} ${counts.format(h.downloads)}</span>`:''}${(h.display_categories||[]).slice(0,2).map(t=>`<span>${esc(catalogKinds[s.catalog.kind].categories[t]||loaderNames[t]||t)}</span>`).join('')}</div>
-   </div>${catalogAction(h.project_id,installed)}</article>`;
-}
-function catalogFooter(){
- const c=s.catalog;
- return `<span role="status">${c.error?esc(c.error):`Показано ${c.hits.length} из ${c.total}`}</span>
-   ${c.loading?`<div class="row"><span class="spinner" aria-hidden="true"></span>${btn('Отменить загрузку','','cancelSearch')}</div>`:
-    c.error?btn('Повторить','refresh','more'):c.stopped&&c.offset<c.total?btn('Продолжить загрузку','down','more'):''}`;
-}
-function catalogResults(){
- const c=s.catalog;
- if(c.loading&&!c.hits.length) return loading(btn('Отменить поиск','','cancelSearch'));
- if(c.stopped&&!c.hits.length) return empty('search','Поиск отменён','Запусти поиск снова, когда будешь готов.',btn('Искать снова','search','search'));
- if(c.error&&!c.hits.length) return empty('warning','Каталог недоступен',c.error,btn('Повторить','refresh','search'));
- if(!c.hits.length) return empty('search','Ничего не найдено','Попробуй другой запрос или измени фильтры.');
- return `<div class="result-list">${c.hits.map(catalogCard).join('')}</div><div class="catalog-tail">${catalogFooter()}</div><div class="catalog-sentinel" aria-hidden="true"></div>`;
-}
-const savedFilters=new Map();
-function switchCatalog(kind){
- const c=s.catalog;
- if(c.kind===kind)return;
- const {query,sort,category,visibility}=c;
- savedFilters.set(c.kind,{kind:c.kind,query,sort,category,visibility});
- Object.assign(c,savedFilters.get(kind)||catalogFilters(kind),{hits:[],installed:new Set(),total:0,offset:0,error:null,stopped:false});
-}
-function catalogTarget(){
- if(s.catalog.kind==='modpack')return null;
- return s.catalog.kind==='mod'?by(s.target):by(s.packTarget)||selected()||s.profiles[0];
-}
-function catalogChoice(select,option,node){
- if(select.id!=='catalog-target'||!option)return;
- const p=by(option.value);
- if(!p)return;
- node.innerHTML=`<span class="catalog-build-meta">${cover(p)}<span><strong class="truncate">${esc(option.label)}</strong><small class="truncate">${esc(p.edition)}</small></span></span>`;
- node.title=option.label+' · '+p.edition;
-}
-function discover(){
- const c=s.catalog,kind=c.kind,info=catalogKinds[kind],mods=kind==='mod',standalone=kind==='modpack';
- const profiles=s.profiles.filter(x=>!mods||x.loader!=='vanilla'),names=new Map();
- for(const x of profiles) names.set(x.name,(names.get(x.name)||0)+1);
- const configs=[['auto','Автоматически'],['downloads','По загрузкам'],['relevance','По совпадению'],['newest','Сначала новые'],['updated','Обновлённые']];
- const tabs=Object.entries(catalogKinds).map(([key,item])=>`<button type="button" class="catalog-tab" ${attr('packKind',key)} aria-pressed="${key===kind}">${ico(item.icon)}${item.label}</button>`).join('');
- const hero=`<div class="surface catalog-hero"><h1>Каталог</h1><p>${info.hint}</p><div class="catalog-tabs" role="group" aria-label="Тип контента">${tabs}</div></div>`;
- if(!standalone&&!profiles.length)return `<section class="page catalog-page">${hero}${empty('cube',mods?'Нужна сборка с загрузчиком':'Нужна сборка',
-  mods?'Создай сборку с Fabric, Forge или NeoForge, чтобы устанавливать совместимые моды.':'Создай сборку, в которую будут установлены наборы.',
-  btn('Создать сборку','plus',mods?'createModded':'create',undefined,'primary'))}</section>`;
- const target=standalone?`<div class="field"><span>Сборка</span><div class="catalog-new">${ico('plus')}Новая сборка</div></div>`:
-  field('Сборка',select('catalog-target',profiles.map(x=>[x.id,x.name+(names.get(x.name)>1?' · '+x.id.slice(0,6):'')]),catalogTarget()?.id));
- const categories=Object.entries(info.categories).sort((a,b)=>collator.compare(a[1],b[1]));
- return `<section class="page catalog-page">${hero}
-   <div class="catalog"><aside class="filters"><h3>${ico('sliders')}Фильтры</h3>
-   ${target}
-   ${field('Сортировка',select('catalog-sort',configs,c.sort))}
-   ${field('Категория',select('catalog-category',[['','Все категории'],...categories],c.category))}
-   ${mods?field('Установка',select('catalog-visibility',[['all','Все моды'],['new','Скрыть установленные'],['installed','Установленные']],c.visibility)):''}
-   ${btn('Избранное и история','file','catalogLibrary',undefined,'compact')}</aside><div class="catalog-content">
-   <div class="toolbar">${search('catalog-search',info.placeholder,c.query)}${btn('Найти','search','search')}</div>
-   <div id="catalog-results" class="catalog-results" tabindex="0" role="region" aria-label="Результаты поиска">${catalogResults()}</div></div></div></section>`;
-}
-async function catalogLoad(reset=true){
- const p=catalogTarget(),c=s.catalog;
- if((!p&&c.kind!=='modpack')||s.route!=='discover'||(!reset&&(searchTimer!==undefined||c.loading||c.offset>=c.total))) return;
- clearTimeout(searchTimer);searchTimer=undefined;
- if(c.request)rpc('cancel_search',{request:c.request}).catch(()=>{});
- if(reset){
-  Object.assign(c,{hits:[],seen:new Set(),installed:new Set(),offset:0,total:0});
-  const results=$('#catalog-results');
-  if(results)results.scrollTop=0;
- }
- if(c.visibility==='installed'){
-  const serial=++c.serial;
-  Object.assign(c,{loading:true,request:'local-'+serial,error:null,stopped:false});
-  paintCatalog();
-  try{
-   const data=await rpc('mods',{identifier:p.id});
-   const files=Array.isArray(data)?data:data.mods;
-   if(serial!==c.serial)return;
-   c.hits=files.filter(m=>m.project&&fold(m.name+' '+m.file).includes(fold(c.query.trim()))).map(m=>({
-    project_id:m.project,title:m.name,icon_url:m.icon,author:m.version,description:m.file
-   }));
-   c.installed=new Set(c.hits.map(h=>h.project_id));
-   c.total=c.offset=c.hits.length;
-  }catch(e){if(serial===c.serial)c.error=e.message;}
-  finally{if(serial===c.serial){c.loading=false;c.request=null;paintCatalog();}}
-  return;
- }
- const serial=++c.serial,request=globalThis.crypto.randomUUID(),oldInstalled=c.installed;
- Object.assign(c,{loading:true,error:null,stopped:false,request});paintCatalog();
- try {
-  const query=c.query.trim(),sort=c.sort==='auto'?(query?'relevance':'downloads'):c.sort;
-  const d=await rpc('search',{kind:c.kind,identifier:p?.id,query,offset:c.offset,category:c.category,sort,request});
-  if(serial!==c.serial||catalogTarget()?.id!==p?.id)return;
-   for(const hit of d.hits) if(!c.seen.has(hit.project_id)){
-    c.seen.add(hit.project_id);c.hits.push({...hit,description:summaryText(hit.description)});
-   }
-  c.offset+=d.hits.length;c.total=d.hits.length?d.total_hits:c.offset;c.installed=new Set(d.installed);
- }catch(err){if(serial===c.serial&&!err.cancelled)c.error=err.message;}
- finally{if(serial===c.serial){c.loading=false;c.request=null;paintCatalog(oldInstalled);}}
-}
-function paintCatalog(oldInstalled){
- const el=$('#catalog-results'),c=s.catalog;
- if(!el)return;
- if(c.loading&&!c.hits.length){
-  pendingResults(el,btn('Отменить поиск','','cancelSearch'));
-  watchCatalogEnd();return;
- }
- const list=el.firstElementChild;
- if(!c.hits.length||!list?.classList.contains('result-list')){el.innerHTML=catalogResults();watchCatalogEnd();return;}
- // Keep existing cards and decoded thumbnails in place when fetching another page.
- if(oldInstalled&&oldInstalled!==c.installed){
-  for(const id of new Set([...oldInstalled,...c.installed])){
-   const installed=c.installed.has(id);
-   if(installed===oldInstalled.has(id))continue;
-   const card=list.querySelector(`[data-project="${CSS.escape(id)}"]`);
-   if(card){card.dataset.installed=String(installed);card.lastElementChild.outerHTML=catalogAction(id,installed);}
-  }
- }
- const count=list.childElementCount;
- if(count<c.hits.length)list.insertAdjacentHTML('beforeend',c.hits.slice(count).map(catalogCard).join(''));
- const footer=list.nextElementSibling;
- if(footer.contains(document.activeElement))el.focus({preventScroll:true});
- footer.innerHTML=catalogFooter();
- watchCatalogEnd();
-}
-let catalogObserver;
-function watchCatalogEnd(){
- catalogObserver?.disconnect();
- const root=$('#catalog-results'),end=root&&$('.catalog-sentinel',root),c=s.catalog;
- if(root){
-  root.classList.toggle('hide-installed',c.visibility==='new');
-  if(c.visibility==='new'&&end){
-   const status=$('.catalog-tail [role=status]',root);
-   if(status&&!c.error)status.textContent='Показано '+c.hits.filter(h=>!c.installed.has(h.project_id)).length+' · проверено '+c.offset+' из '+c.total;
-  }
- }
- if(!end||c.loading||c.stopped||c.error||c.offset>=c.total)return;
- // Let the browser notify us near the end without work on every scroll event.
- catalogObserver=new IntersectionObserver((entries,observer)=>{
-  if(catalogObserver===observer&&end.isConnected&&!c.stopped&&!c.error&&entries.some(entry=>entry.isIntersecting))catalogLoad(false);
- },{root,rootMargin:'0px 0px 160px'});
- catalogObserver.observe(end);
-}
-function cancelSearch(){
- clearTimeout(searchTimer);searchTimer=undefined;
- const c=s.catalog,request=c.request;
- if(!request)return;
- c.serial++;Object.assign(c,{request:null,loading:false,stopped:true});paintCatalog();
- rpc('cancel_search',{request}).catch(()=>{});
-}
-const modList=new ModList(main,modRow,fold);
-function modRow(m){
- return `<article class="result surface installed-result" ${s.modConflictJump?.file===m.file?`data-conflict-target tabindex="-1" aria-label="${esc(m.name)} · ${esc(m.file)}"`:''}><label class="mod-selection"><input type="checkbox" class="pick-mod" aria-label="Отметить ${esc(m.name)}" data-key="${esc(m.file)}" ${s.modNames.has(m.file)?'checked':''}></label>
-   ${modIcon(m.icon,m.name)}<div class="result-details">${m.project?`<button class="result-title truncate" ${attr('project',m.project)}>${esc(m.name)}</button>`:`<span class="result-title truncate">${esc(m.name)}</span>`}
-   <span class="meta"><span class="mod-state${m.enabled?' enabled':''}">${m.version?esc(m.version)+' · ':''}${m.enabled?'Включён':'Отключён'}</span></span><small class="muted truncate">${esc(m.file)}</small></div>
-   <div class="row wrap mod-row-actions">${m.versioned?btn('Сменить версию','refresh','switchModVersion',m.project,'compact ghost',false,'Сменить версию: '+m.name):
-    btn('Найти версии','search','recognizeMod',m.file,'compact ghost',false,'Найти версии: '+m.name)}${btn(m.enabled?'Отключить':'Включить','','toggleMod',m.file)}${btn('','close','removeMod',m.file,'icon danger',false,'Удалить '+m.name)}</div></article>`;
-}
-function modUndoAction(){
- const u=s.modUndo;
- const bulk=u?.versions?.length>1;
- return u?`<div class="mod-undo"><small>${bulk?`Последнее обновление · модов: ${u.versions.length}`:`${esc(u.title)} · ${esc(u.old)} → ${esc(u.new)}`}</small>${btn(bulk?'Откатить обновление':'Откатить смену версии','left','undoModVersion',s.detail,'compact')}</div>`:'';
-}
-function modConflictBanner(){
- const jump=s.modConflictJump;
- if(!jump)return '';
- return `<div class="mod-conflict-jump"><div><small>Мод из проверки совместимости</small><strong>${esc(jump.file)}</strong></div>
-  ${btn('К выбору обновлений','left','returnModUpdates',undefined,'compact')}</div>`;
-}
-function content(p){
- if(p.loader==='vanilla') return empty('cube','Эта сборка без модов','Для установки модов нужна сборка с поддерживаемым загрузчиком.',btn('Создать сборку с модами','plus','createModded',undefined,'primary'));
- return `<div class="mods-pane"><div class="mods-controls"><div class="toolbar wrap">${search('mod-search','Установленные моды',s.modQuery)}${btn('Обновить всё','refresh','bulkModUpdates',p.id)}${btn('Найти в каталоге','compass','discoverFor',p.id)}${btn('Добавить файлы','upload','importMods',p.id)}</div>
- <div class="mod-options"><div class="mod-filters">${select('mod-filter',[['all','Все моды'],['enabled','Включённые'],['disabled','Отключённые'],['local','Локальные'],['catalog','Из каталога']],s.modFilter||'all','Показать моды')}
- ${select('mod-sort',[['file','По файлу'],['name','По названию'],['version','По версии'],['enabled','Сначала включённые']],s.modSort||'file','Упорядочить моды')}
- ${btn('История','clock','historyMods',p.id,'compact ghost')}</div>
- <div class="mods-actions"><div class="row wrap">${btn('Папка модов','folder','modFolder',p.id,'compact')}${btn('Экспорт ZIP','download','exportMods',p.id,'compact',!s.modNames.size)}</div><span id="mod-count" role="status">Отмечено: ${s.modNames.size}</span></div></div><div id="mod-conflict-jump">${modConflictBanner()}</div></div><div id="mod-undo">${modUndoAction()}</div><div id="mod-results">${loading()}</div></div>`;
-}
-const section=(glyph,title,body)=>`<section class="surface section${glyph==='trash'?' danger-zone':''}"><h3>${ico(glyph)}${title}</h3>${body}</section>`;
-const foot=(...buttons)=>`<div class="foot">${buttons.join('')}</div>`;
-const head=(title,sub)=>`<header class="page-head"><div><h1>${esc(title)}</h1><p class="sub">${esc(sub)}</p></div></header>`;
+const {catalogTarget,catalogChoice,switchCatalog,discover,catalogLoad,paintCatalog,
+       watchCatalogEnd,cancelSearch,queueSearch,leaveCatalog}=createCatalog({$,s,by,selected,btn,rpc,handle});
+const {content,modList,filterModRows,paintModRows,releaseMods,reloadMods,syncModSelection,
+       setModConflictJump,showConflictMod,returnModUpdates}=createModContent({
+ $,s,main,btn,by,locked,rpc,render,closeModal,notify,
+});
 function detail(){
  const p=current();
  if(!p) return `<div class="page">${empty('box','Сборка не найдена','Возможно, она уже удалена.',btn('К библиотеке','left','home'))}</div>`;
@@ -494,7 +272,6 @@ function settings(){
    ${section('folder','Версии и файлы','<p>Обнови список доступных версий игры и мод-загрузчиков.</p>'+foot(btn('Обновить список','refresh','versions'),btn('Папка лаунчера','folder','folder')))}
    </div></section>`;
 }
-const checkbox=(id,label,state=false)=>`<label class="checkbox"><input id="${id}" type="checkbox" ${state?'checked':''}><span>${esc(label)}</span></label>`;
 const {updateSettings,updateFlow,skipUpdate,installUpdate,showUpdateRelease}=createUpdater({s, $, rpc, notify, dialog, updateDialog, section, foot, checkbox, btn, ico, esc});
 const skinModels=[['default','Обычные руки'],['slim','Тонкие руки']];
 const getLook=id=>s.appearance?.looks?.find(look=>look.id===id);
@@ -619,7 +396,8 @@ async function navigate(route,id=null,push=true){
  const detail=route==='detail'?id:null;
  const changed=s.route!==route||s.detail!==detail||(kind&&kind!==s.catalog.kind);
  if(changed)s.modConflictJump=null;
- if(changed&&s.route==='discover')cancelSearch();
+ if(changed&&s.route==='discover')leaveCatalog();
+ if(changed&&s.route==='detail')releaseMods();
  if(push&&changed){history=[...history.slice(0,index+1),[route,id]];index++;}
  if(route==='detail'&&s.detail!==id){
   s.tab='overview';s.mods=null;s.modUndo=null;s.modNames.clear();s.modQuery='';s.modFilter='all';s.filtered=null;s.selected=id;
@@ -632,82 +410,6 @@ async function navigate(route,id=null,push=true){
  if(changed){main.scrollTop=0;closeMenu();}Object.assign(s,{route,detail});render(changed);main.focus({preventScroll:true});
  if(route==='discover') await catalogLoad();
  if(route==='skins')await reloadAppearance();
-}
-let modRequest=0;
-// Do not let the sticky search field drop down when a long list shrinks to one row.
-// Reset to the first result on a new query, keeping the toolbar at its current height.
-function filterModRows(){
- const pane=$('.mods-pane',main);
- if(!pane)return;
- const offset=pane.getBoundingClientRect().top-main.getBoundingClientRect().top;
- if(main.scrollTop){
-  pane.classList.add('is-pinned');
-  if(offset<0)main.scrollTop+=offset;
- }
- paintModRows();
-}
-function paintModRows(){
- const results=$('#mod-results');
- if(!results||!s.mods)return;
- const none=empty('box',s.modQuery?'Моды не найдены':'В сборке пока нет модов',s.modQuery?'Попробуй другой запрос.':'Установи мод из каталога или добавь файл с компьютера.');
- const filter=s.modFilter||'all',sort=s.modSort||'file';
- if(!s.filtered||s.filtered.source!==s.mods||s.filtered.filter!==filter||s.filtered.sort!==sort){
-  const items=s.mods.filter(m=>({all:true,enabled:m.enabled,disabled:!m.enabled,local:!m.project,catalog:!!m.project})[filter]);
-  items.sort((a,b)=>sort==='enabled'?Number(b.enabled)-Number(a.enabled):collator.compare(a[sort]||'',b[sort]||''));
-  s.filtered={source:s.mods,filter,sort,items};
- }
- modList.show(results,s.filtered.items,s.modQuery,s.mods.length&&!s.filtered.items.length?
-  empty('search','Нет подходящих модов','Измени фильтр или выбери «Все моды».'):none,s.modConflictJump?.file);
- syncModSelection();
-}
-function setModConflictJump(jump){
- s.modConflictJump=jump;
- const banner=$('#mod-conflict-jump');
- if(banner)banner.innerHTML=modConflictBanner();
- paintModRows();
-}
-async function showConflictMod(identifier,file,back){
- if(s.detail!==identifier||s.tab!=='content')return;
- closeModal(true);
- const jump={file,back,query:s.modQuery};
- s.modQuery='';s.modFilter='all';render();
- const input=$('#mod-search');if(input)input.value='';
- setModConflictJump(jump);
- await reloadMods();
- if(s.modConflictJump!==jump)return;
- const row=$('[data-conflict-target]',main);
- if(!row){notify(`Файл «${file}» больше не найден в сборке.`,true);return;}
- row.scrollIntoView({block:'center',behavior:'instant'});row.focus({preventScroll:true});
-}
-function returnModUpdates(){
- const jump=s.modConflictJump;
- if(!jump)return;
- if(!s.modQuery&&jump.query){s.modQuery=jump.query;const input=$('#mod-search');if(input)input.value=s.modQuery;}
- setModConflictJump(null);jump.back();
-}
-function syncModSelection(){
- const count=$('#mod-count'),button=$('[data-do=exportMods]');
- if(count)count.textContent=`Отмечено: ${s.modNames.size}`;
- if(button)button.disabled=locked()||!s.modNames.size;
-}
-async function reloadMods(){
- const id=s.detail;if(!id||by(id)?.loader==='vanilla')return;
- const request=++modRequest;
- let response;
- try{response=await rpc('mods',{identifier:id,include_undo:true});}
- catch(error){
-  if(s.detail!==id||request!==modRequest)return;
-  const results=$('#mod-results');
-  if(results)results.innerHTML=empty('warning','Не удалось прочитать список модов',error.message,btn('Проверить файлы','refresh','repair',id));
-  throw error;
- }
- if(s.detail!==id||request!==modRequest) return;
- const mods=Array.isArray(response)?response:response.mods;
- for(const mod of mods)mod.search=fold(`${mod.name} ${mod.file}`);
- s.modUndo=response.undo||null;
- s.mods=mods;s.modNames=new Set(mods.filter(x=>s.modNames.has(x.file)).map(x=>x.file));
- paintModRows();
- const undo=$('#mod-undo');if(undo)undo.innerHTML=modUndoAction();
 }
 let appearanceRequest=0;
 async function reloadAppearance(preferred){
@@ -1182,7 +884,7 @@ document.addEventListener('input',e=>{
   $('#instances').innerHTML=libraryRows();artwork.sync();
  }
  if(x.id==='mod-search'){s.modQuery=x.value;modList.search(s.mods?.length,filterModRows);}
- if(x.id==='catalog-search'){s.catalog.query=x.value;clearTimeout(searchTimer);searchTimer=setTimeout(()=>handle('search'),420);}
+ if(x.id==='catalog-search')queueSearch(x.value);
 });
 document.addEventListener('change',e=>{
  const x=e.target;

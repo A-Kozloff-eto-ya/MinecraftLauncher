@@ -1,6 +1,7 @@
 """Preview and replace tracked mods, with persistent undo history per build."""
 from __future__ import annotations
 
+import logging
 import re
 import shutil
 import tempfile
@@ -11,11 +12,13 @@ from itertools import islice
 from pathlib import Path
 from urllib.error import HTTPError
 from uuid import uuid4
+from zipfile import BadZipFile, ZipFile
+from zlib import error as ZlibError
 
 from build_profiles import is_link
 from launcher_core import LauncherError, ModFileConflict, display_mod_version, read_json, safe_filename, write_json
 from mod_sources import matches_receipt
-from operation import checkpoint, finish_operation
+from operation import checkpoint, finish_operation, stream_digest
 
 
 def jar_name(value):
@@ -57,6 +60,33 @@ def inventory(directory):
     return result
 
 
+def snapshot_digest(path):
+    ensure_plain(path)
+    with path.open("rb") as stream:
+        return stream_digest(stream, "sha512")
+
+
+def verify_outgoing(path, expected):
+    if not isinstance(expected, str) or snapshot_digest(path) != expected.lower():
+        raise LauncherError(f"Файл «{path.name}» изменился или нет контрольной суммы для проверки. Откат остановлен.")
+
+
+def verify_original(path, expected):
+    """Old snapshots may only have a catalog digest, or no digest at all."""
+    try:
+        digest = snapshot_digest(path)
+        if expected is not None:
+            if isinstance(expected, str) and digest == expected.lower():
+                return digest
+        else:
+            with ZipFile(path) as jar:
+                if jar.infolist() and jar.testzip() is None:
+                    return digest
+    except (OSError, BadZipFile, EOFError, RuntimeError, ZlibError):
+        pass
+    raise LauncherError(f"Файл «{path.name}» в снимке повреждён или изменился. Откат остановлен.")
+
+
 def declared_conflict(rule, project, mod, filename):
     if rule.get("project_id") or rule.get("version_id"):
         return (not rule.get("project_id") or rule["project_id"] == project) and (
@@ -64,21 +94,31 @@ def declared_conflict(rule, project, mod, filename):
     return rule.get("file_name", "").casefold() == filename.casefold()
 
 
-def check_conflicts(mods, active, changed, local_names):
+def catalog_conflicts(mods, active, changed, local_names, *, added_files=()):
     active_mods = {key: entry for key, entry in mods.items() if key in active}
+    tracked = {entry["filename"].casefold() for entry in active_mods.values()}
     for project, mod in active_mods.items():
         checkpoint()
+        title = mod.get("title") or mod["filename"]
         for rule in mod.get("incompatible", ()):
             for other, entry in active_mods.items():
                 if project != other and (project in changed or other in changed) and declared_conflict(
                         rule, other, entry, entry["filename"]):
-                    raise ModFileConflict(f"«{mod['title']}» несовместим с «{entry['title']}». Выбери другую версию.",
+                    other_title = entry.get("title") or entry["filename"]
+                    yield ModFileConflict(f"«{title}» несовместим с «{other_title}». Выбери другую версию.",
                                           projects=(project, other))
-            if project in changed and not (rule.get("project_id") or rule.get("version_id")):
-                conflict = next((name for name in local_names if declared_conflict(rule, None, {}, name)), None)
+            if not (rule.get("project_id") or rule.get("version_id")):
+                candidates = local_names if project in changed else added_files
+                conflict = next((name for name in candidates if name.casefold() not in tracked
+                                 and declared_conflict(rule, None, {}, name)), None)
                 if conflict:
-                    raise ModFileConflict(f"«{mod['title']}» несовместим с файлом «{conflict}».",
+                    yield ModFileConflict(f"«{title}» несовместим с файлом «{conflict}».",
                                           files=(conflict,), projects=(project,))
+
+
+def check_conflicts(mods, active, changed, local_names, *, added_files=()):
+    for conflict in catalog_conflicts(mods, active, changed, local_names, added_files=added_files):
+        raise conflict
 
 
 class ModVersionChanges:
@@ -102,7 +142,7 @@ class ModVersionChanges:
             return True
         marker = self._read_marker()
         if marker and marker.get("key") == record["key"]:
-            self.pending.unlink()
+            self._finish_update(record)
             return False
         directory = self.profile.mods_dir
         active = inventory(directory)
@@ -116,6 +156,8 @@ class ModVersionChanges:
         for name in previous.keys() | staged.keys():
             jar_name(name)
             if name in previous and originals.get(name) == previous[name]:
+                if "sha512" in record:
+                    verify_original(backup / name, record["sha512"][name])
                 restore.append(name)
             elif name in previous and active.get(name) == previous[name]:
                 continue
@@ -249,6 +291,10 @@ class ModVersionChanges:
                   if not self.api.file_path(self.profile, entry["filename"]).name.endswith(".disabled")}
         checks = self.api.dependency_checks(self.profile, catalog, self.manifest_cache)
         self._check_pins(installed, active, (), catalog, check_all=True, checks=checks)
+        check_conflicts(installed, active, active, [
+            name for name, _, _ in self.api.list_files(self.profile, installed=installed)
+            if not name.endswith(".disabled")
+        ])
         return sorted(checks.accepted)
 
     def suggest(self, conflict, options, catalog):
@@ -393,8 +439,9 @@ class ModVersionChanges:
         directory = self.profile.mods_dir
         if not self._state_matches(plan["before"], plan["inventory"]):
             raise LauncherError("Файлы сборки изменились. Проверь версии ещё раз.")
-        old_record = self._read_marker()
-        old_bucket = self._bucket(old_record) if old_record else None
+        prior = self._chain()
+        linked = bool(prior and prior[0].get("state") == plan["inventory"])
+        retired = prior[9:] if linked else prior
         key = uuid4().hex
         backup = self.history / key
         backup.mkdir(parents=True)
@@ -408,22 +455,35 @@ class ModVersionChanges:
                     self.api.download(plan["files"][project], stage / name)
                     if progress:
                         progress(index)
+                from local_mods import check_mod_changes
+                additions = {name: stage / name for name in plan["downloads"].values()}
+                additions.update({target: directory / source for source, target in plan["switches"]})
+                check_mod_changes(self.profile, plan["removed"], additions)
                 if not self._state_matches(plan["before"], plan["inventory"]):
                     raise LauncherError("Файлы сборки изменились. Проверь версии ещё раз.")
+                hashes = {name: snapshot_digest(directory / jar_name(name)) for name in plan["removed"]}
+                added_hashes = {name: snapshot_digest(path) for name, path in additions.items()}
+                if not self._state_matches(plan["before"], plan["inventory"]):
+                    raise LauncherError("Файлы сборки изменились во время проверки.")
                 finish_operation()
                 status("Применяю изменения в сборке…")
                 record = {field: plan[field] for field in ("title", "old", "new", "versions", "removed", "added", "before", "after")}
                 record["key"] = key
+                record["sha512"] = hashes
+                record["added_sha512"] = added_hashes
                 record["date"] = int(datetime.now().timestamp())
-                if old_record and old_record.get("state") == plan["inventory"] and old_bucket.is_dir():
-                    write_json(backup / "previous.json", old_record)
+                if linked:
+                    write_json(backup / "previous.json", prior[0])
                 for name, target in plan["switches"]:
                     shutil.copy2(directory / name, stage / target)
-                write_json(self.pending, {
-                    "key": key, "before": plan["before"], "after": plan["after"],
+                journal = {
+                    "key": key, "before": plan["before"], "after": plan["after"], "sha512": hashes,
                     "originals": {name: plan["inventory"][name] for name in plan["removed"]},
                     "staged": inventory(stage),
-                })
+                    "retired": [{"key": item["key"], "removed": item["removed"]} for item in retired],
+                    "trim": prior[8]["key"] if linked and retired else None,
+                }
+                write_json(self.pending, journal)
                 keep = True
                 try:
                     for name in plan["removed"]:
@@ -441,15 +501,31 @@ class ModVersionChanges:
                     self.pending.unlink()
                     keep = False
                     raise
-                self.pending.unlink()
+                self._finish_update(journal)
         finally:
             if not keep:
                 shutil.rmtree(backup, ignore_errors=True)
-        # Drop only the oldest linked snapshot, never an unknown directory.
-        chain = self._chain(limit=11)
-        if len(chain) > 10:
-            (self._bucket(chain[9]) / "previous.json").unlink(missing_ok=True)
-            shutil.rmtree(self._bucket(chain[10]), ignore_errors=True)
+
+    def _finish_update(self, journal):
+        # Called only after latest.json has committed. Never scan arbitrary history
+        # folders for deletion: interrupted updates may hold the only surviving JAR.
+        if journal.get("trim"):
+            (self._bucket({"key": journal["trim"]}) / "previous.json").unlink(missing_ok=True)
+        for item in journal.get("retired", []):
+            try:
+                folder = self._bucket(item)
+                if not folder.is_dir():
+                    continue
+                allowed = {jar_name(name) for name in item["removed"]} | {"previous.json"}
+                files = list(folder.iterdir())
+                if any(f.name not in allowed or is_link(f) or not f.is_file() for f in files):
+                    continue
+                for path in files:
+                    path.unlink(missing_ok=True)
+                folder.rmdir()
+            except (OSError, LauncherError):
+                logging.warning("Could not retire mod snapshot %s", item.get("key"), exc_info=True)
+        self.pending.unlink()
 
     @staticmethod
     def _move(src, dst, operations):
@@ -498,16 +574,19 @@ class ModVersionChanges:
         active, moved, saved = inventory(directory), inventory(trash), inventory(backup)
         for name, identity in journal["out"].items():
             jar_name(name)
-            if moved.get(name) == identity:
-                continue
-            if name in moved or active.get(name) != identity:
+            location = trash if name in moved else directory
+            if moved.get(name, active.get(name)) != identity:
                 raise LauncherError(f"Файл «{name}» изменился во время отката.")
+            if "added_sha512" in journal:
+                verify_outgoing(location / name, journal["added_sha512"].get(name))
         for name, identity in journal["back"].items():
             jar_name(name)
             if active.get(name) == identity:
+                verify_original(directory / name, journal.get("sha512", {}).get(name))
                 continue
             if saved.get(name) != identity or (name in active and name not in journal["out"]):
                 raise LauncherError(f"Нельзя вернуть «{name}». Проверь копию модов.")
+            verify_original(backup / name, journal.get("sha512", {}).get(name))
         for name in journal["out"]:
             if name not in moved:
                 self._move(directory / name, trash / name, [])
@@ -534,6 +613,8 @@ class ModVersionChanges:
         directory = self.profile.mods_dir
         ensure_plain(self.profile.mods_receipt)
         current, state = read_json(self.profile.mods_receipt, {}), inventory(directory)
+        # A later undo step may remove a file restored from an earlier step.
+        sources = {name: directory / name for name in state}
         steps = []
         for i, record in enumerate(chain):
             before, after = record["before"], record["after"]
@@ -545,10 +626,24 @@ class ModVersionChanges:
             saved = inventory(self._bucket(record))
             if any(jar_name(name) not in saved for name in record["removed"]):
                 raise LauncherError("В снимке не хватает исходного файла мода.")
-            out = {jar_name(name): state.pop(name) for name in record["added"]}
+            catalog = {entry["filename"]: entry.get("sha512") for entry in before.values()}
+            hashes = {}
+            for name in record["removed"]:
+                expected = record.get("sha512", {}).get(name, catalog.get(name.removesuffix(".disabled")))
+                hashes[name] = verify_original(self._bucket(record) / name, expected)
+            installed = {entry["filename"]: entry.get("sha512") for entry in after.values()}
+            outgoing = {}
+            for name in record["added"]:
+                jar_name(name)
+                expected = record.get("added_sha512", {}).get(name, installed.get(name.removesuffix(".disabled")))
+                verify_outgoing(sources.pop(name), expected)
+                outgoing[name] = expected
+            out = {name: state.pop(name) for name in outgoing}
             back = {name: saved[name] for name in record["removed"]}
+            sources.update({name: self._bucket(record) / name for name in back})
             state.update(back)
-            steps.append(dict(key=record["key"], undo=True, before=current, after=restored, out=out, back=back,
+            steps.append(dict(key=record["key"], undo=True, before=current, after=restored, out=out, back=back, sha512=hashes,
+                              added_sha512=outgoing,
                               previous=chain[i+1] if i+1 < len(chain) else None))
             current = restored
             if record["key"] == key:

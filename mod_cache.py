@@ -2,7 +2,6 @@
 import base64
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from functools import lru_cache
 from io import BytesIO
 
@@ -13,14 +12,9 @@ from launcher_core import read_json, write_json
 from local_mods import LocalMod, read_mod
 
 
-@lru_cache(maxsize=1024)
-def inspect_mod_file(path, _modified, _size, _inode=None, _created=None, cached=None):
-    if cached:
-        return LocalMod(*cached)
+def inspect_mod_file(path):
     mod = read_mod(path)
-    if not mod.icon:
-        return mod
-    return replace(mod, icon=thumbnail(mod.icon))
+    return LocalMod(mod.title, mod.version, thumbnail(mod.icon) if mod.icon else None)
 
 
 @lru_cache(maxsize=32)
@@ -52,9 +46,13 @@ class ModCache:
                 for name, row in read_json(path, {}).items():
                     identity, title, version, icon = row
                     if isinstance(title, str) and (version is None or isinstance(version, str)):
-                        self.records[name] = (identity, (title, version, base64.b64decode(icon, validate=True) if icon else None))
+                        png = base64.b64decode(icon, validate=True) if icon else None
+                        self.records[name] = (identity, LocalMod(title, version, png))
         except (ValueError, KeyError, TypeError, OSError, AttributeError):
             self.records = {}
+
+    def icons(self, names):
+        return {name: self.records[name][1].icon for name in names if name in self.records}
 
     def inspect(self, directory, files):
         tasks = []
@@ -72,8 +70,8 @@ class ModCache:
             changed |= not previous or previous[0] != identity
             tasks.append((path, identity, cached, title, version))
         def inspect(task):
-            path, identity, cached, title, version = task
-            return inspect_mod_file(path, *identity, cached)
+            path, _, cached, _, _ = task
+            return cached if cached is not None else inspect_mod_file(path)
         if not self.initialized and len(tasks) >= 24 and changed:
             with ThreadPoolExecutor(max_workers=4) as pool:
                 rows = list(pool.map(inspect, tasks))
@@ -81,12 +79,12 @@ class ModCache:
             rows = list(map(inspect, tasks))
         self.initialized = True
         if changed or len(tasks) != len(self.records):
-            for (path, identity, cached, _, _), mod in zip(tasks, rows):
-                current[path.name] = (identity, mod.title, mod.version,
-                                      base64.b64encode(mod.icon).decode("ascii") if mod.icon else None)
-                if cached is None:
-                    self.records[path.name] = (identity, None)
-            self.records = {name: self.records[name] for name in current}
+            # Keep each build's display metadata alongside the file identities. A
+            # bounded global LRU misses on every sequential scan of a larger pack.
+            self.records = {task[0].name: (task[1], mod) for task, mod in zip(tasks, rows)}
+            for name, (identity, mod) in self.records.items():
+                current[name] = (identity, mod.title, mod.version,
+                                 base64.b64encode(mod.icon).decode("ascii") if mod.icon else None)
             try:
                 write_json(self.path, current)
             except OSError:

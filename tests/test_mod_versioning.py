@@ -67,6 +67,115 @@ class TestModVersioning(unittest.TestCase):
         self.assertEqual(read_json(self.receipt, {}), self.previous)
         self.assertEqual((self.mods / "old.jar").read_bytes(), b"old")
 
+    def test_corrupt_snapshot_blocks_entire_undo_before_moving_any_file(self):
+        self.change.apply(self.change.plan("main", "new"), lambda _: None)
+        self.versions["second"] = build_version("main", "second", "second.jar")
+        self.change.apply(self.change.plan("main", "second"), lambda _: None)
+        history = self.change.snapshots()
+        key = history[-1]["key"]
+        saved = self.change.history / key / "old.jar"
+        marker, receipt = self.change.marker.read_bytes(), self.receipt.read_bytes()
+        for damaged in (b"", b"bad"):
+            saved.write_bytes(damaged)
+            with self.assertRaisesRegex(LauncherError, "повреждён"):
+                self.change.undo(lambda _: None, key)
+            self.assertEqual((self.mods / "second.jar").read_bytes(), b"second.jar")
+            self.assertEqual(self.change.marker.read_bytes(), marker)
+            self.assertEqual(self.receipt.read_bytes(), receipt)
+            self.assertFalse(self.change.pending.exists())
+
+    def test_undo_rejects_same_size_edit_with_preserved_timestamps(self):
+        self.change.apply(self.change.plan("main", "new"), lambda _: None)
+        path = self.mods / "new.jar"
+        stamp = path.stat()
+        path.write_bytes(b"mod.jar")
+        os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        with self.assertRaisesRegex(LauncherError, "изменился"):
+            self.change.undo(lambda _: None)
+        self.assertEqual(path.read_bytes(), b"mod.jar")
+        self.assertFalse(self.change.pending.exists())
+        self.assertEqual(len(self.change.snapshots()), 1)
+
+    def test_interrupted_undo_preserves_changed_jar_already_moved_aside(self):
+        self.change.apply(self.change.plan("main", "new"), lambda _: None)
+        move = self.change._move
+        def interrupt(source, target, operations):
+            move(source, target, operations)
+            stamp = target.stat()
+            target.write_bytes(b"mod.jar")
+            os.utime(target, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            raise SystemExit
+        with patch.object(self.change, "_move", side_effect=interrupt), self.assertRaises(SystemExit):
+            self.change.undo(lambda _: None)
+        with self.assertRaisesRegex(LauncherError, "изменился"):
+            ModVersionChanges(self.profile, self.api).recover()
+        folder = self.change.history / self.change.snapshots()[0]["key"]
+        self.assertEqual((folder / "undone/new.jar").read_bytes(), b"mod.jar")
+        self.assertEqual((folder / "old.jar").read_bytes(), b"old")
+        self.assertTrue(self.change.pending.exists())
+
+    def test_undo_checks_prior_outgoing_bytes_before_first_step(self):
+        self.change.apply(self.change.plan("main", "new"), lambda _: None)
+        path = self.mods / "new.jar"
+        stamp = path.stat()
+        path.write_bytes(b"mod.jar")
+        os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.versions["second"] = build_version("main", "second", "second.jar")
+        self.change.apply(self.change.plan("main", "second"), lambda _: None)
+        key = self.change.snapshots()[-1]["key"]
+        with self.assertRaisesRegex(LauncherError, "изменился"):
+            self.change.undo(lambda _: None, key)
+        self.assertTrue((self.mods / "second.jar").exists())
+        self.assertFalse(self.change.pending.exists())
+        self.change.undo(lambda _: None)
+        self.assertEqual(path.read_bytes(), b"mod.jar")
+
+    def test_old_snapshot_without_hash_rejects_truncated_file(self):
+        self.change.apply(self.change.plan("main", "new"), lambda _: None)
+        record = read_json(self.change.marker, {})
+        record.pop("sha512")
+        write_json(self.change.marker, record)
+        (self.change.history / record["key"] / "old.jar").write_bytes(b"")
+        with self.assertRaises(LauncherError):
+            self.change.undo(lambda _: None)
+        self.assertTrue((self.mods / "new.jar").is_file())
+
+    def test_history_limits_reachable_and_disconnected_snapshots(self):
+        def update(i):
+            version = f"v{i}"
+            self.versions[version] = build_version("main", version, version + ".jar")
+            self.change.apply(self.change.plan("main", version), lambda _: None)
+        for i in range(12):
+            update(i)
+        self.assertEqual(len(self.change.snapshots()), 10)
+        self.assertEqual(len(list(self.change.history.glob("*/*.jar"))), 10)
+        other = self.change.history / ("a" * 32)
+        other.mkdir()
+        (other / "unrelated.jar").write_bytes(b"not owned")
+        interrupted = self.change.history / self.change.snapshots()[0]["key"] / "interrupted"
+        interrupted.mkdir()
+        for i in range(12, 24):
+            (self.mods / f"extra{i}.jar").write_bytes(b"local")
+            update(i)
+        self.assertEqual(len(self.change.snapshots()), 1)
+        self.assertTrue(interrupted.exists())
+        self.assertEqual((other / "unrelated.jar").read_bytes(), b"not owned")
+        self.assertEqual(len(list(self.change.history.glob("*/*.jar"))), 3)
+
+    def test_cleanup_resumes_only_after_marker_commit(self):
+        self.change.apply(self.change.plan("main", "new"), lambda _: None)
+        prior = self.change.history / self.change.snapshots()[0]["key"]
+        (self.mods / "extra.jar").write_bytes(b"local")
+        self.versions["second"] = build_version("main", "second", "second.jar")
+        with patch.object(self.change, "_finish_update", side_effect=SystemExit), self.assertRaises(SystemExit):
+            self.change.apply(self.change.plan("main", "second"), lambda _: None)
+        self.assertTrue(prior.is_dir())
+        self.change.recover()
+        self.assertFalse(prior.exists())
+        self.assertFalse(self.change.pending.exists())
+        self.change.undo(lambda _: None)
+        self.assertTrue((self.mods / "new.jar").exists())
+
     def test_select_earlier_update(self):
         self.change.apply(self.change.plan("main", "new"), lambda _: None)
         self.versions["second"] = build_version("main", "second", "second.jar")
@@ -157,6 +266,19 @@ class TestModVersioning(unittest.TestCase):
         write_json(self.receipt, self.previous)
         with self.assertRaisesRegex(LauncherError, "версия с ID old"):
             self.change.plan("main", "new")
+        self.download.assert_not_called()
+
+    def test_enabling_transitive_conflict_and_local_filename_exclusion(self):
+        self.previous["main"]["incompatible"] = [{"project_id": "dep"}, {"file_name": "local.jar"}]
+        self.previous["dep"] = dict(title="Library", filename="lib.jar", version_id="lib", requires=[])
+        self.previous["addon"] = dict(title="Addon", filename="addon.jar", version_id="addon", requires=["dep"])
+        write_json(self.receipt, self.previous)
+        for name in ("addon.jar.disabled", "lib.jar.disabled", "local.jar.disabled"):
+            (self.mods / name).write_bytes(b"fixture")
+        for name in ("addon.jar.disabled", "local.jar.disabled"):
+            with self.subTest(name=name), self.assertRaisesRegex(LauncherError, "несовместим"):
+                self.api.plan_toggle(self.profile, name)
+        self.assertFalse((self.mods / "lib.jar").exists())
         self.download.assert_not_called()
 
     def test_cancel_during_download_or_stale_previews_leave_state_unchanged(self):

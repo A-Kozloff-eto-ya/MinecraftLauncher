@@ -31,7 +31,6 @@ from desktop_files import browse, destination, open_file, places, save_target
 from launcher_core import Game, LauncherError, Modrinth, read_json, write_json
 from launcher_update import LauncherUpdater, RELEASES_URL, installation_running, installed_directory
 from desktop_mods import ModCommands
-from mod_cache import inspect_mod_file
 from mod_versioning import ModVersionChanges
 from operation import Operation, OperationCancelled, checkpoint, finish_operation, operation_context
 from skin_library import SkinLibrary
@@ -104,6 +103,7 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
         self.maximum = 0
         self.process = None
         self.running = None
+        self.running_backup = None
         self.process_lock = threading.Lock()
         self.exit_notice = None
         self.window = None
@@ -292,6 +292,9 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
             self.status = "" if code == 0 else f"Minecraft завершился с кодом {code}."
             if code != 0:
                 self.exit_notice = {"failed": last, "exitMessage": self.status}
+                if self.running_backup:
+                    self.exit_notice["worldBackup"], self.exit_notice["worldFolder"] = self.running_backup
+            self.running_backup = None
 
     def _cmd_activity(self):
         with self.process_lock:
@@ -550,8 +553,9 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
     def _cmd_purge_build(self, identifier):
         def purge():
             profile = self.store.deleted_profiles().get(identifier)
-            if profile:
-                self._protect(profile, "Перед очисткой корзины")
+            if not profile:
+                raise LauncherError("Сборка не найдена в корзине.")
+            self.backups.protect(profile, self._status, "Перед очисткой корзины", purge=True)
             finish_operation()
             self.store.from_trash(identifier, purge=True)
             self.mod_caches.pop(identifier, None)
@@ -636,17 +640,22 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
                 logging.exception("Could not prepare skin runtime")
         raise LauncherError(f"Внешность недоступна для Minecraft {profile.version}.")
 
-    def _cmd_play(self, identifier, skin_service=True, world=None):
+    def _cmd_play(self, identifier, skin_service=True, world=None, world_mode=None):
         def launch():
             profile = self._pin(self._profile(identifier))
             ModVersionChanges(profile, self.api).recover()
             nickname, java = self.settings["nickname"], self._java(profile)
+            backup = None
+            launch_world = world
             if world is not None:
                 saved = find_world(profile, world)
                 state, message = world_compatibility(self.game, profile, saved)
                 if state == "block" or not self.game.quick_play_supported(profile):
                     raise LauncherError(message or "Быстрый запуск мира недоступен.")
-                self.backups.save(profile, saved, "Перед быстрым запуском", self._status, self.backups.list())
+                if world_mode not in (None, "original", "copy") or (state == "warn" and world_mode is None):
+                    raise LauncherError("Выбери запуск копии или подтверди открытие оригинала.")
+                backup = self.backups.save(profile, saved, "Перед быстрым запуском", self._status,
+                                           self.backups.list(), verify=True)
             ram = profile.memory if profile.memory is not None else int(self.settings["memory"])
             self.game.validate_launch_settings(nickname, ram)
             self.game.custom_java(java)
@@ -676,10 +685,24 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
                     self.appearance.sync_game(profile, nickname, include_shared=False)
                 except SKIN_ERRORS:
                     logging.exception("Could not apply local appearance")
-            process, _, _ = self.game.launch(runtime, nickname, ram, self._callbacks(), java_path=java, **({"world": world} if world else {}))
+            options = {}
+            if backup and world_mode == "copy":
+                base = world[:80]
+                launch_world = base + " (копия)"
+                index = 2
+                while (saved.directory.parent / launch_world).exists():
+                    checkpoint()
+                    launch_world = f"{base} (копия {index})"
+                    index += 1
+                options["world_copy"] = self.backups.publish_world(self.game, profile, backup, launch_world)
+            if launch_world:
+                options["world"] = launch_world
+            process, _, quick_play = self.game.launch(runtime, nickname, ram, self._callbacks(), java_path=java,
+                                                      **options)
             with self.process_lock:
                 self.process = process
                 self.running = profile.id
+                self.running_backup = (backup, world) if quick_play and backup else None
                 self._track(profile.id, start=True)
             self.status = ""
             self.settings["recent_builds"] = list(dict.fromkeys([profile.id, *self.settings["recent_builds"]]))[:8]

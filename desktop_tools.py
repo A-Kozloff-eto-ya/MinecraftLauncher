@@ -130,7 +130,7 @@ class BuildTools:
         for world in saved_worlds(profile):
             state, message = world_compatibility(self.game, profile, world)
             items.append(dict(folder=world.directory.name, title=world.title, date=int(world.modified),
-                              version=world.version, state=state, message=message))
+                              version=world.version, state=state, message=message, damaged=world.damaged))
         return dict(worlds=items, quick=self.game.quick_play_supported(profile))
 
     def _cmd_world_copy(self, identifier, folder, target, name):
@@ -151,6 +151,14 @@ class BuildTools:
     def _cmd_backups(self):
         return self.backups.list()
 
+    def _cmd_world_recovery(self, identifier, folder, preferred=None):
+        return self._job("Ищу и проверяю копии мира…", lambda: self.backups.recovery(
+            self.game, self._profile(identifier), folder, preferred), cancellable=True)
+
+    def _cmd_verify_backup(self, key):
+        return self._job("Проверяю архив мира…", lambda: self.backups.verify(key), cancellable=True,
+                         allow_running=True)
+
     def _cmd_restore_world(self, identifier, key, name):
         return self._job("Восстанавливаю мир…", lambda: self.backups.restore(
             self.game, self._profile(identifier), key, name), cancellable=True)
@@ -160,7 +168,7 @@ class BuildTools:
 
     def _cmd_compare(self, identifier, other):
         def index(key):
-            rows = self._cmd_mods(key)
+            rows = self._cmd_mods(key, lazy_icons=True)
             return {(m["project"] or m["file"].removesuffix(".disabled").casefold()): m for m in rows}
         a, b = index(identifier), index(other)
         def label(m):
@@ -180,10 +188,13 @@ class BuildTools:
             self.game.custom_java(self._java(p))
         except (LauncherError, OSError, ValueError) as error:
             issues.append(str(error))
-        mods = self._cmd_mods(identifier)
+        mods = self._cmd_mods(identifier, lazy_icons=True)
         if mods:
             from local_mods import check_manifests
+            from mod_versioning import catalog_conflicts
             active = {m["file"]: p.mods_dir / m["file"] for m in mods if m["enabled"]}
+            projects = {m["project"] for m in mods if m["enabled"] and m["project"]}
+            issues.extend(str(exc) for exc in catalog_conflicts(self.api.installed(p), projects, projects, active))
             by_reason = {}
             for name, (_, reason) in check_manifests(p, active, preview=True, scan=True).items():
                 by_reason.setdefault(reason, []).append(name)

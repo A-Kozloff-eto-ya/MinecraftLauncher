@@ -23,16 +23,23 @@ def manifests(path, loader):
         return []
 
 
-def check_forge(profile, files, incoming, preview):
+def check_forge(profile, files, incoming, preview, *, violations=None, cache=None):
     from local_mods import matches_version
     docs, suppliers, issues = {}, defaultdict(list), {}
     for name, path in files.items():
         checkpoint()
-        docs[name] = manifests(path, profile.loader)
+        if cache is None:
+            docs[name] = manifests(path, profile.loader)
+        else:
+            if path not in cache:
+                cache[path] = manifests(path, profile.loader)
+            docs[name] = cache[path]
         for mod, version, _ in docs[name]:
             suppliers[mod].append((name, version))
 
     def issue(name, message, other=None, uncertain=False):
+        if violations is not None and not uncertain:
+            violations[name, other, message] = message
         for target in (name, other):
             if target not in incoming or issues.get(target, ("",))[0] == "block":
                 continue
@@ -59,6 +66,8 @@ def check_forge(profile, files, incoming, preview):
                 if mode not in ("required", "incompatible"):
                     continue
                 if mode == "required" and not suppliers[dep]:
+                    if violations is not None:
+                        violations[name, dep] = f"Для «{name}» нужна библиотека «{dep}»."
                     issue(name, f"Для {mod} не найдена зависимость {dep}.", uncertain=uncertain)
                 for other, version in suppliers[dep]:
                     rule_range = rule.get("versionRange") or "*"

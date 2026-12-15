@@ -10,11 +10,35 @@ export function tools({s,btn,by,esc,rpc,modal,closeModal,field,input,select,val,
  const copyName=folder=>field('Новая папка мира',input('world-name',folder+' (копия)','required maxlength="100"'));
  const reset=async message=>{closeModal(true);await refresh();notify(message);};
  let worlds=[],backups=[],snapshots=[],profile;
+ function showBackups(verified){
+  const checked=verified&&backups.find(b=>b.key===verified);
+  modal('Резервные копии',`<p class="muted">Все сборки · ${size(backups.reduce((n,b)=>n+(b.size||0),0))}. Восстановление создаёт отдельную папку мира.</p>`+
+   (checked?'<p role="status">Копия «'+esc(checked.title)+'» прошла проверку ZIP и level.dat. '+
+    (checked.contentIndex?'Состав файлов совпадает.':'У старого архива нельзя подтвердить полноту набора файлов.')+'</p>':'')+
+   list(backups.map((b,i)=>row(b.title,b.broken?'Не удалось прочитать архив':[b.build,date(b.date),size(b.size),b.reason].join(' · '),
+    (b.broken?'':btn('Проверить','check','verifyBackup',i,'compact'))+
+    (!b.broken&&s.profiles.length?btn('Восстановить','refresh','worldRestore',i,'compact'):'')+
+    btn('Удалить','trash','deleteBackup',i,'compact danger')))),
+   {icon:'download',wide:true,footerExtra:btn('Автоочистка','sliders','retention')});
+ }
+ function restoreCopy(b){
+  const notice=(b.fallback?'<p role="status">Найдена другая проверенная копия этого мира.</p>':'')+
+   (b.contentIndex?'':'<p>Старый формат архива. Проверь после восстановления, что все части мира на месте.</p>');
+  modal('Восстановить «'+b.title+'»',notice+row(b.folder,[b.build,date(b.date),b.reason].filter(Boolean).join(' · '))+
+   builds(by(b.profile)?.id||profile)+copyName(b.folder)+
+   '<p class="muted">Мир будет восстановлен в отдельную папку. Исходный мир останется на месте.</p>',
+   {label:'Восстановить',inlineErrors:true,submit:async()=>{
+    const identifier=val('tool-target');
+    await rpc('restore_world',{identifier,key:b.key,name:val('world-name')});
+    closeModal(true);await actions.worlds(identifier);
+   }});
+ }
  const actions={
   async worlds(id){
    const data=await rpc('worlds',{identifier:id});
    profile=id;worlds=data.worlds;
    const body=list(worlds.map((w,i)=>row(w.title,[w.folder,w.version,date(w.date),w.message].filter(Boolean).join(' · '),
+    w.damaged?btn('Найти копию','refresh','recoverWorld',JSON.stringify({identifier:id,folder:w.folder}),'compact primary'):
     (data.quick&&w.state!=='block'?btn('Играть','triangle','worldPlay',i,'compact primary'):'')+
     btn('Копировать','box','worldCopy',i,'compact')+btn('В архив','download','worldSave',i,'compact'))));
    modal('Миры',`<p class="muted">Миры из папки saves. ${data.quick?'Перед быстрым запуском сохранится копия.':'Открывай миры через меню одиночной игры.'}</p>`+body,
@@ -22,8 +46,23 @@ export function tools({s,btn,by,esc,rpc,modal,closeModal,field,input,select,val,
   },
   async worldPlay(i){
    const w=worlds[i],identifier=profile;
+   if(w.state==='warn'){
+    modal('Открыть копию мира «'+w.title+'»?',`<p>${esc(w.message)}</p>
+     <p>Лаунчер сохранит архив и запустит отдельную копию мира. Оригинал останется на месте.</p>`,
+     {label:'Создать копию и играть',wide:true,footerExtra:btn('Открыть оригинал','','worldOriginal',i,'ghost'),
+      submit:async()=>{closeModal(true);await launchBuild({identifier,world:w.folder,world_mode:'copy'});}});
+    return;
+   }
    modal('Запустить мир «'+w.title+'»?',`<p>${esc(w.message||'Перед запуском лаунчер сохранит резервную копию мира.')}</p>`,
     {label:'Играть',submit:async()=>{closeModal(true);await launchBuild({identifier,world:w.folder});}});
+  },
+  worldOriginal(i){
+   const w=worlds[i],identifier=profile;
+   modal('Открыть оригинал «'+w.title+'»?',`<p>${esc(w.message)}</p>
+    <p>Перед запуском сохранится ZIP-архив. Minecraft откроет исходную папку и может изменить файлы мира.</p>`,
+    {label:'Открыть оригинал',danger:true,submit:async()=>{
+     closeModal(true);await launchBuild({identifier,world:w.folder,world_mode:'original'});
+    }});
   },
   worldCopy(i){
    const w=worlds[i],identifier=profile;
@@ -40,10 +79,16 @@ export function tools({s,btn,by,esc,rpc,modal,closeModal,field,input,select,val,
   },
   async backups(id){
    profile=id||s.selected;backups=await rpc('backups');
-   modal('Резервные копии',`<p class="muted">Все сборки · ${size(backups.reduce((n,b)=>n+(b.size||0),0))}. Восстановление создаёт отдельную папку мира.</p>`+
-    list(backups.map((b,i)=>row(b.title,b.broken?'Не удалось прочитать архив':[b.build,date(b.date),size(b.size),b.reason].join(' · '),
-     (!b.broken&&s.profiles.length?btn('Восстановить','refresh','worldRestore',i,'compact'):'')+btn('Удалить','trash','deleteBackup',i,'compact danger')))),
-    {icon:'download',wide:true,footerExtra:btn('Автоочистка','sliders','retention')});
+   showBackups();
+  },
+  verifyBackup(i){
+   const b=backups[i];
+   modal('Проверить копию мира',row(b.title,[b.build,date(b.date),size(b.size)].join(' · '))+
+    '<p>Лаунчер прочитает level.dat и проверит целостность файлов ZIP. Для больших миров потребуется время.</p>',
+    {label:'Проверить',icon:'check',inlineErrors:true,submit:async()=>{
+      await rpc('verify_backup',{key:b.key});
+      showBackups(b.key);
+    }});
   },
   async retention(){
    const policy=await rpc('retention');
@@ -65,15 +110,24 @@ export function tools({s,btn,by,esc,rpc,modal,closeModal,field,input,select,val,
       }});
     }});
   },
-  worldRestore(i){
-   const b=backups[i];
-   modal('Восстановить «'+b.title+'»',builds(by(b.profile)?.id||profile)+copyName(b.folder),
-    {label:'Восстановить',inlineErrors:true,submit:async()=>{
-     const identifier=val('tool-target');
-     await rpc('restore_world',{identifier,key:b.key,name:val('world-name')});
-     closeModal(true);await actions.worlds(identifier);
-    }});
+  async recoverWorld(request){
+   const form=$('form',dialog);
+   if(!form||dialog.dataset.submitting)return;
+   const args=JSON.parse(request);
+   dialog.dataset.submitting='true';
+   delete dialog.dataset.operationResult;
+   try{
+    const b=await rpc('world_recovery',args);
+    if(dialog.open&&form.isConnected)restoreCopy(b);
+   }catch(error){
+    if(!dialog.open||!form.isConnected)return;
+    modal('Восстановление мира',`<p>${esc(error.message)}</p>`,
+     {icon:'warning',footerExtra:btn('Все копии','box','backups',args.identifier)});
+   }finally{
+    if(form.isConnected)delete dialog.dataset.submitting;
+   }
   },
+  worldRestore(i){restoreCopy(backups[i]);},
   deleteBackup(i){
    const b=backups[i];
    modal('Удалить резервную копию?',row(b.title,date(b.date))+'<p>Вернуть этот архив будет нельзя. Сам мир останется на месте.</p>',

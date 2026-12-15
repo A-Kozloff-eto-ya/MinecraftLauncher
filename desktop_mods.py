@@ -111,7 +111,7 @@ class ModCommands:
             )
         return self._job("Подбираю совместимую версию и зависимости…", plan, cancellable=True)
 
-    def _cmd_mods(self, identifier, include_undo=False):
+    def _cmd_mods(self, identifier, include_undo=False, lazy_icons=False, catalog_only=False):
         profile = self._profile(identifier)
         if profile.loader == "vanilla":
             return {"mods": [], "undo": None} if include_undo else []
@@ -119,21 +119,37 @@ class ModCommands:
         by_file = {item["filename"].casefold(): (key, item) for key, item in installed.items()}
         result = []
         files = self.api.list_files(profile, installed=installed)
+        defer = lazy_icons and len(files) > 100
         with self.library_lock:
             if identifier not in self.mod_caches:
                 if len(self.mod_caches) >= 4:
                     self.mod_caches.pop(next(iter(self.mod_caches)))
                 self.mod_caches[identifier] = ModCache(self.base / "mod-cache" / (profile.id + ".json"))
-            rows = self.mod_caches[identifier].inspect(profile.mods_dir, files)
+            cache = self.mod_caches[identifier]
+            rows = cache.inspect(profile.mods_dir, files)
         for filename, title, version, local in rows:
             original = filename.removesuffix(".disabled")
             project, remote = by_file.get(original.casefold(), (None, {}))
+            if catalog_only and not project:
+                continue
+            icon = remote.get("icon_url")
+            local_icon = not icon and local and local.icon and len(local.icon) < 500_000
+            if local_icon and not defer:
+                icon = image_data(local.icon)
             result.append({"file": filename, "name": remote.get("title") or (local.title if local else title),
                            "version": display_mod_version((local.version if local else None) or version, profile), "enabled": filename == original,
-                           "icon": remote.get("icon_url") or (image_data(local.icon)
-                                                            if local and local.icon and len(local.icon) < 500_000 else None),
+                           "icon": icon, "lazyIcon": bool(defer and local_icon),
                            "project": project, "versioned": bool(remote.get("version_id"))})
         return {"mods": result, "undo": ModVersionChanges(profile, self.api).undo_info()} if include_undo else result
+
+    def _cmd_mod_icons(self, identifier, names):
+        self._profile(identifier)
+        if not isinstance(names, list) or len(names) > 24 or not all(isinstance(n, str) for n in names):
+            raise LauncherError("Некорректный запрос иконок модов.")
+        with self.library_lock:
+            cache = self.mod_caches.get(identifier)
+            icons = cache.icons(names) if cache else {}
+        return {name: image_data(png) for name, png in icons.items() if png and len(png) < 500_000}
 
     def _cmd_mod_versions(self, identifier, project):
         changes = ModVersionChanges(self._profile(identifier), self.api)

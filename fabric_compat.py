@@ -267,33 +267,44 @@ class FabricChecks:
             extra = f" и ещё {len(unreadable) - 3}" if len(unreadable) > 3 else ""
             self.notices.add(f"Не удалось прочитать правила Fabric для файлов: {items}{extra}.")
 
-    def check_import(self, incoming, *, preview=False, scan=False):
+    def check_import(self, incoming, *, preview=False, scan=False, violations=None):
         """Check the final active set, including other files in the same import."""
         existing = {}
         for path in (() if scan else self.profile.mods_dir.glob("*.jar")):
             checkpoint()
             if path.is_file():
                 existing[path.name] = self.local_manifest(path.name)
-        additions = {name: self._read(path) for name, path in incoming.items()}
+        additions = {}
+        for name, path in incoming.items():
+            if violations is not None and path.parent == self.profile.mods_dir:
+                additions[name] = self.local_manifest(path.name)
+            else:
+                additions[name] = self._read(path)
         full = existing | additions
         docs = {name: doc for name, doc in full.items() if doc}
         supplied = {"minecraft", "java", "fabricloader"}
         uncertain = len(docs) != len(full)
-        nested = defaultdict(list)
+        direct = {doc["id"] for doc in docs.values()}
+        alternatives = defaultdict(list)
+
+        def provide_aliases(mod):
+            aliases = mod.get("provides")
+            if isinstance(aliases, list):
+                for alias in aliases:
+                    if isinstance(alias, str):
+                        alternatives[alias].append(mod["version"])
+
         budget = [128 * 1024**2, 1024]
         for name, doc in docs.items():
             supplied.add(doc["id"])
             try:
                 for child in nested_libraries(incoming.get(name, self.profile.mods_dir / name), doc, budget):
-                    supplied.add(child["id"])
-                    nested[child["id"]].append(child["version"])
-                    if isinstance(child.get("provides"), list):
-                        supplied.update(x for x in child["provides"] if isinstance(x, str))
+                    alternatives[child["id"]].append(child["version"])
+                    provide_aliases(child)
             except (OSError, KeyError, TypeError, BadZipFile, RuntimeError, ValueError, EOFError):
                 uncertain = True
-            aliases = doc.get("provides")
-            if isinstance(aliases, list):
-                supplied.update(x for x in aliases if isinstance(x, str))
+            provide_aliases(doc)
+        supplied.update(alternatives)
 
         overridden = (self.profile.directory / "config" / "fabric_loader_dependencies.json").exists()
         issues = {}
@@ -304,12 +315,22 @@ class FabricChecks:
                 continue
             if not overridden:
                 for dep, rule in doc.get("depends", {}).items():
-                    if dep in nested and all(matches(rule, ver) is False for ver in nested[dep]) and not any(
-                            other["id"] == dep for other in docs.values()):
-                        issues[name] = ("warn", f"Проверь версию вложенной библиотеки {dep} для {name}.")
+                    # Direct dependencies are checked by _check_local_pairs below.
+                    if dep in direct or dep not in alternatives:
+                        continue
+                    versions = alternatives[dep]
+                    if all(matches(rule, ver) is False for ver in versions):
+                        message = (f"Для «{name}» нет подходящей версии библиотеки Fabric «{dep}». "
+                                   f"Доступные версии: {', '.join(versions)}.")
+                        issues[name] = ("warn" if uncertain else "block", message)
+                        if violations is not None:
+                            violations[name, dep] = message
                 missing = sorted(doc.get("depends", {}).keys() - supplied)
                 if missing:
                     message = f"Для «{name}» не найдены зависимости Fabric: " + ", ".join(missing) + "."
+                    if violations is not None:
+                        for dep in missing:
+                            violations[name, dep] = f"Для «{name}» нужна библиотека Fabric «{dep}»."
                     if uncertain:
                         issues[name] = ("warn", message + " Проверь вложенные библиотеки.")
                     else:
@@ -318,6 +339,8 @@ class FabricChecks:
                 issues[name] = ("warn", "В сборке заданы особые правила зависимостей Fabric.")
         if preview:
             def note(message, first, second):
+                if violations is not None:
+                    violations[first, second, message] = message
                 both_new = first in additions and second in additions
                 for name in (first, second):
                     if name in additions and issues.get(name, (None,))[0] != "block":

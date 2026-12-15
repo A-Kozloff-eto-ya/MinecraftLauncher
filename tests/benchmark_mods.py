@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 
-from desktop import Desktop, inspect_mod_file
+from desktop import Desktop
 from mod_cache import thumbnail
 from time import perf_counter
 from PIL import Image, ImageDraw
@@ -13,7 +13,7 @@ import tempfile,json
 print("Mods | cold ms | warm ms | disk cache ms | warm after restart ms")
 with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp)
-    for count in (300,500,1000):
+    for count in (300,500,1000,2500):
         app=Desktop(root,None)
         p=app.store.create(name=str(count),version='1.21.1',loader='fabric')
         p.mods_dir.mkdir()
@@ -28,14 +28,13 @@ with tempfile.TemporaryDirectory() as tmp:
                 archive.writestr('logo.png',buff.getvalue())
         def measure(app):
             t=perf_counter()
-            mods=app._cmd_mods(p.id)
-            assert len(mods)==count and all(x['icon'] for x in mods)
+            mods=app._cmd_mods(p.id,lazy_icons=True)
+            assert len(mods)==count and all(x['lazyIcon'] for x in mods)
+            assert len(app._cmd_mod_icons(p.id,[row['file'] for row in mods[:24]]))==24
             return round((perf_counter()-t)*1000,1)
         thumbnail.cache_clear()
-        inspect_mod_file.cache_clear()
         cold=measure(app)
         warm=measure(app)
         thumbnail.cache_clear()
-        inspect_mod_file.cache_clear()
         reopened=Desktop(root,None)
         print(count,cold,warm,measure(reopened),measure(reopened))
