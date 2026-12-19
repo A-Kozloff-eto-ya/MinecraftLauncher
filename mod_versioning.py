@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import shutil
 import tempfile
@@ -16,14 +17,14 @@ from zipfile import BadZipFile, ZipFile
 from zlib import error as ZlibError
 
 from build_profiles import is_link
-from launcher_core import LauncherError, ModFileConflict, display_mod_version, read_json, safe_filename, write_json
+from launcher_core import LauncherError, ModFileConflict, display_mod_version, mod_filename, read_json, safe_filename, write_json
 from mod_sources import matches_receipt
 from operation import checkpoint, finish_operation, stream_digest
 
 
 def jar_name(value):
     value = safe_filename(value)
-    if not value.removesuffix(".disabled").casefold().endswith(".jar"):
+    if not mod_filename(value).casefold().endswith(".jar"):
         raise LauncherError("Ожидалось имя файла мода.")
     return value
 
@@ -50,7 +51,7 @@ def inventory(directory):
     result = {}
     for path in directory.iterdir():
         checkpoint()
-        if not path.name.removesuffix(".disabled").casefold().endswith(".jar"):
+        if not mod_filename(path.name).casefold().endswith(".jar"):
             continue
         ensure_plain(path)
         if not path.is_file():
@@ -199,7 +200,7 @@ class ModVersionChanges:
         profile, api = self.profile, self.api
         installed = {key: item for key, item in api.installed(profile).items() if item.get("version_id")}
         known_files = {item["filename"].casefold() for item in installed.values()}
-        local = sum(name.removesuffix(".disabled").casefold() not in known_files
+        local = sum(mod_filename(name).casefold() not in known_files
                     for name, _, _ in api.list_files(profile, installed=installed))
 
         def find(pair):
@@ -221,7 +222,7 @@ class ModVersionChanges:
                 return None, None, versions
             return {"project": project, "title": entry["title"], "current": display_mod_version(entry["version"], profile),
                     "currentId": entry["version_id"],
-                    "enabled": not api.file_path(profile, entry["filename"]).name.endswith(".disabled"),
+                    "enabled": api.file_path(profile, entry["filename"]).name.casefold().endswith(".jar"),
                     "choices": [{"id": item["id"], "version": display_mod_version(item["version_number"], profile),
                                  "date": item["date_published"][:10]}
                                 for item in newer]}, None, versions
@@ -288,12 +289,12 @@ class ModVersionChanges:
     def check_installed(self, catalog):
         installed = self.api.installed(self.profile)
         active = {key for key, entry in installed.items()
-                  if not self.api.file_path(self.profile, entry["filename"]).name.endswith(".disabled")}
+                  if self.api.file_path(self.profile, entry["filename"]).name.casefold().endswith(".jar")}
         checks = self.api.dependency_checks(self.profile, catalog, self.manifest_cache)
         self._check_pins(installed, active, (), catalog, check_all=True, checks=checks)
         check_conflicts(installed, active, active, [
             name for name, _, _ in self.api.list_files(self.profile, installed=installed)
-            if not name.endswith(".disabled")
+            if name.casefold().endswith(".jar")
         ])
         return sorted(checks.accepted)
 
@@ -304,7 +305,7 @@ class ModVersionChanges:
             return None, ""
         title, current_id = entry["title"], entry.get("version_id")
         current_version = display_mod_version(entry["version"], self.profile)
-        enabled = not self.api.file_path(self.profile, entry["filename"]).name.endswith(".disabled")
+        enabled = self.api.file_path(self.profile, entry["filename"]).name.casefold().endswith(".jar")
         if current_id == wanted:
             return {"project": project, "version": wanted, "keep": True,
                     "label": f"Оставить {title} {current_version}"}, ""
@@ -342,7 +343,7 @@ class ModVersionChanges:
             if not matches_receipt(path, current):
                 raise LauncherError(f"Файл «{current['title']}» не совпадает с зарегистрированной версией. Запусти «Обновить всё», чтобы распознать его заново.")
             prior[project] = jar_name(path.name)
-            if not path.name.endswith(".disabled"):
+            if path.name.casefold().endswith(".jar"):
                 enabled_roots.add(project)
             roots.append({"project_id": project, "version_id": version,
                           "title": current["title"], "icon_url": current.get("icon_url")})
@@ -360,15 +361,23 @@ class ModVersionChanges:
         for key in selected:
             if key in active_dependencies and key not in enabled_roots:
                 raise LauncherError(f"Включённому моду нужен отключённый «{installed[key]['title']}». Включи его или измени выбор обновлений.")
-        switches = [(src.name, dst.name) for src, dst in switches]
+        # Windows can open a file by its receipt spelling. Undo needs the actual directory entry.
+        actual = {os.path.normcase(name): name for name in data}
+        def existing(name):
+            found = actual.get(os.path.normcase(name))
+            if found is None:
+                raise LauncherError("Файлы сборки изменились. Проверь версии ещё раз.")
+            return found
+
+        switches = [(existing(src.name), dst.name) for src, dst in switches]
         downloads = {key: jar_name(item["filename"] + ("" if key in active_dependencies else ".disabled"))
                      for key, item in resolved.items()}
-        removed = [*prior.values(), *(jar_name(src) for src, _ in switches)]
+        removed = [*(existing(name) for name in prior.values()), *(jar_name(src) for src, _ in switches)]
         added = list(downloads.values()) + [jar_name(dst) for _, dst in switches]
-        occupied = {name.removesuffix(".disabled").casefold(): name for name in data if name not in removed}
+        occupied = {mod_filename(name).casefold(): name for name in data if name not in removed}
         download_projects = {name: key for key, name in downloads.items()}
         for name in added:
-            stem = name.removesuffix(".disabled").casefold()
+            stem = mod_filename(name).casefold()
             if stem in occupied:
                 existing = occupied[stem]
                 raise ModFileConflict(f"В сборке уже есть файл «{name}». Лаунчер не будет его заменять.",
@@ -378,11 +387,12 @@ class ModVersionChanges:
         final_mods = installed | resolved
         changed = set(resolved) | {key for key, mod in installed.items()
                                    if mod["filename"] in {dst for _, dst in switches}}
-        active = {key for key, mod in installed.items() if mod["filename"] in data and key not in selected} | active_dependencies
+        active = {key for key, mod in installed.items()
+                  if os.path.normcase(mod["filename"]) in actual and key not in selected} | active_dependencies
         self._check_pins(final_mods, active, selected, catalog, check_all=stable_only, checks=checks)
         check_conflicts(final_mods, active, changed,
-                        [name for name in data if name not in removed and not name.endswith(".disabled")]
-                        + [name for name in added if not name.endswith(".disabled")])
+                        [name for name in data if name not in removed and name.casefold().endswith(".jar")]
+                        + [name for name in added if name.casefold().endswith(".jar")])
         switched = {dst for _, dst in switches}
         projects = {entry["filename"]: key for key, entry in installed.items() if entry["filename"] in switched}
         projects.update(download_projects)
@@ -451,7 +461,7 @@ class ModVersionChanges:
             with tempfile.TemporaryDirectory(prefix="mod-download-", dir=self.profile.directory, ignore_cleanup_errors=True) as tmp:
                 stage = Path(tmp)
                 for index, (project, name) in enumerate(plan["downloads"].items(), 1):
-                    status(f"Скачиваю {name.removesuffix('.disabled')}…")
+                    status(f"Скачиваю {mod_filename(name)}…")
                     self.api.download(plan["files"][project], stage / name)
                     if progress:
                         progress(index)
@@ -629,13 +639,13 @@ class ModVersionChanges:
             catalog = {entry["filename"]: entry.get("sha512") for entry in before.values()}
             hashes = {}
             for name in record["removed"]:
-                expected = record.get("sha512", {}).get(name, catalog.get(name.removesuffix(".disabled")))
+                expected = record.get("sha512", {}).get(name, catalog.get(mod_filename(name)))
                 hashes[name] = verify_original(self._bucket(record) / name, expected)
             installed = {entry["filename"]: entry.get("sha512") for entry in after.values()}
             outgoing = {}
             for name in record["added"]:
                 jar_name(name)
-                expected = record.get("added_sha512", {}).get(name, installed.get(name.removesuffix(".disabled")))
+                expected = record.get("added_sha512", {}).get(name, installed.get(mod_filename(name)))
                 verify_outgoing(sources.pop(name), expected)
                 outgoing[name] = expected
             out = {name: state.pop(name) for name in outgoing}

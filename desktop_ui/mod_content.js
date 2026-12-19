@@ -114,6 +114,8 @@ export function createModContent({$,s,main,btn,by,locked,rpc,render,closeModal,n
   }
   if(s.detail!==id||request!==modRequest) return;
   const mods=Array.isArray(response)?response:response.mods;
+  const profile=by(id);
+  if(profile)profile.modCount=mods.filter(mod=>mod.enabled).length;
   for(const mod of mods)mod.search=fold(`${mod.name} ${mod.file}`);
   s.modUndo=response.undo||null;
   s.mods=mods;s.modNames=new Set(mods.filter(x=>s.modNames.has(x.file)).map(x=>x.file));

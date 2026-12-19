@@ -14,6 +14,7 @@ import tempfile
 import uuid
 import zipfile
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
@@ -104,10 +105,16 @@ class ModDependencyUnavailable(LauncherError):
 
 
 def safe_filename(name: str) -> str:
-    if (not name or name.endswith((".", " ")) or SPECIAL_FILENAMES.search(name)
+    if (not isinstance(name, str) or not name or name.endswith((".", " ")) or SPECIAL_FILENAMES.search(name)
             or RESERVED_FILENAMES.match(name)):
         raise LauncherError(f"Недопустимое имя файла: {name!r}")
     return name
+
+
+def mod_filename(name: str) -> str:
+    """Keep the original JAR name even when a mod was disabled outside the launcher."""
+    suffix = ".disabled"
+    return name[:-len(suffix)] if name.casefold().endswith(suffix) else name
 
 
 def read_json(path: Path, default):
@@ -246,20 +253,32 @@ class Game:
 
     def cached_catalog(self) -> list[dict]:
         try:
-            return read_json(self.catalog_file, [])
-        except (OSError, ValueError):
+            items = read_json(self.catalog_file, [])
+        except (OSError, ValueError, RecursionError):
             return []
+        if not isinstance(items, list):
+            return []
+        return [item for item in items if isinstance(item, dict) and isinstance(item.get("id"), str)
+                and item["id"] and isinstance(item.get("type"), str)]
 
     def refresh_catalog(self) -> list[dict]:
         catalog = fetch_json(VERSION_MANIFEST)["versions"]
         write_json(self.catalog_file, catalog)
         return catalog
 
-    def loader_catalog(self) -> dict:
+    @staticmethod
+    def _version_lists(path):
         try:
-            return read_json(self.loader_catalog_file, {})
-        except (OSError, ValueError):
+            data = read_json(path, {})
+        except (OSError, ValueError, RecursionError):
             return {}
+        if not isinstance(data, dict):
+            return {}
+        return {key: items for key, items in data.items() if isinstance(items, list)
+                and all(isinstance(item, str) and item for item in items)}
+
+    def loader_catalog(self) -> dict:
+        return self._version_lists(self.loader_catalog_file)
 
     def refresh_loaders(self) -> tuple[dict, list[str]]:
         catalog = self.loader_catalog()
@@ -279,9 +298,10 @@ class Game:
         return catalog, failed
 
     def neoforge_versions(self, *, refresh=False):
-        versions = read_json(self.neoforge_file, {})
-        if versions and not refresh:
-            return versions
+        if not refresh:
+            versions = self._version_lists(self.neoforge_file)
+            if versions:
+                return versions
         versions = {}
         for value in fetch_json(NEOFORGE_VERSIONS)["versions"]:
             checkpoint()
@@ -511,17 +531,29 @@ class Game:
         return process, log_path, quick_play
 
     def quick_play_supported(self, profile: Profile) -> bool:
-        arguments = read_json(self.version_json(profile.version), {}).get("arguments", {}).get("game", [])
-        return any(rule.get("features", {}).get("is_quick_play_singleplayer")
-                   for item in arguments if isinstance(item, dict) for rule in item.get("rules", []))
+        try:
+            arguments = read_json(self.version_json(profile.version), {}).get("arguments", {}).get("game", [])
+            return any(rule.get("features", {}).get("is_quick_play_singleplayer")
+                       for item in arguments if isinstance(item, dict) for rule in item.get("rules", []))
+        except (OSError, ValueError, AttributeError, TypeError, RecursionError):
+            # Damaged installation metadata must not prevent browsing or backing up saves.
+            return False
 
     def world_version(self, profile: Profile) -> int | None:
         try:
-            with zipfile.ZipFile(self.version_json(profile.version).with_suffix(".jar")) as client:
-                data = json.loads(client.read("version.json"))
-            return int(data["world_version"])
-        except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+            path = self.version_json(profile.version).with_suffix(".jar")
+            stat = path.stat()
+            return self._world_version(path, stat.st_mtime_ns, stat.st_size, stat.st_ino)
+        except (OSError, KeyError, ValueError, TypeError, RecursionError, zipfile.BadZipFile):
             return None
+
+    @staticmethod
+    @lru_cache(maxsize=32)
+    def _world_version(path, mtime_ns, size, inode):
+        # Opening the client JAR once per save is expensive for large libraries.
+        with zipfile.ZipFile(path) as client:
+            data = json.loads(client.read("version.json"))
+        return int(data["world_version"])
 
 
 class Modrinth:
@@ -589,7 +621,15 @@ class Modrinth:
     def file_path(profile: Profile, filename: str) -> Path:
         path = profile.mods_dir / safe_filename(filename)
         disabled = path.with_name(path.name + ".disabled")
-        return disabled if not path.is_file() and disabled.is_file() else path
+        if path.is_file():
+            return path
+        if disabled.is_file():
+            return disabled
+        if os.name != "nt" and profile.mods_dir.is_dir():
+            for candidate in profile.mods_dir.iterdir():
+                if mod_filename(candidate.name) == filename and candidate.is_file():
+                    return candidate
+        return path
 
     def list_files(self, profile: Profile, *, installed=None) -> list[tuple[str, str, str]]:
         if installed is None:
@@ -597,7 +637,7 @@ class Modrinth:
         tracked = {item["filename"].casefold(): item for item in installed.values()}
         files = []
         for path in sorted(profile.mods_dir.glob("*"), key=lambda path: path.name.casefold()):
-            name = path.name.removesuffix(".disabled")
+            name = mod_filename(path.name)
             if name.casefold().endswith(".jar") and path.is_file():
                 item = tracked.get(name.casefold(), {})
                 files.append((path.name, item.get("title", name), item.get("version", "Версия не определена")))
@@ -795,12 +835,12 @@ class Modrinth:
         from mod_versioning import check_conflicts
 
         added = {item["filename"] for item in resolved.values()}
-        added.update(dst.name for _, dst in changes if not dst.name.endswith(".disabled"))
+        added.update(dst.name for _, dst in changes if dst.name.casefold().endswith(".jar"))
         if not added:
             return
         removed = {src.name for src, _ in changes}
         names = {name for name, _, _ in self.list_files(profile, installed=installed)
-                 if name not in removed and not name.endswith(".disabled")} | added
+                 if name not in removed and name.casefold().endswith(".jar")} | added
         active_names = {name.casefold() for name in names}
         new_names = {name.casefold() for name in added}
         mods = installed | resolved
@@ -832,7 +872,7 @@ class Modrinth:
         if resolved:
             self.check_activation(profile, installed, resolved, changes)
         profile.mods_dir.mkdir(parents=True, exist_ok=True)
-        names = {path.name.removesuffix(".disabled").casefold() for path in profile.mods_dir.iterdir()}
+        names = {mod_filename(path.name).casefold() for path in profile.mods_dir.iterdir()}
         for mod in resolved.values():
             name = mod["filename"].casefold()
             if name in names:
@@ -859,7 +899,7 @@ class Modrinth:
                     checkpoint()
                     filename = mod["filename"]
                     destination = profile.mods_dir / filename
-                    if destination.exists():
+                    if destination.exists() or destination.with_name(filename + ".disabled").exists():
                         raise LauncherError(f"В папке mods уже есть файл {filename}.")
                     (stage / filename).rename(destination)
                     moved.append(destination)
@@ -916,7 +956,7 @@ class Modrinth:
             seen.add(project)
             if project in installed:
                 path = self.file_path(profile, entry["filename"])
-                if path.name.endswith(".disabled"):
+                if path.name.casefold().endswith(".disabled"):
                     changes.append((path, path.with_suffix("")))
             for requirement in entry.get("requires", []):
                 follow(requirement, entry.get("required_versions", {}).get(requirement), entry | {"project_id": project}, update)
@@ -930,12 +970,12 @@ class Modrinth:
 
     def plan_toggle(self, profile, filename):
         path = profile.mods_dir / safe_filename(filename)
-        if not path.is_file() or not filename.removesuffix(".disabled").casefold().endswith(".jar"):
+        if not path.is_file() or not mod_filename(filename).casefold().endswith(".jar"):
             raise LauncherError("Файл мода не найден.")
         installed = self.installed(profile)
         tracked = next((key for key, mod in installed.items()
-                        if mod["filename"].casefold() == filename.removesuffix(".disabled").casefold()), None)
-        if filename.endswith(".disabled"):
+                        if mod["filename"].casefold() == mod_filename(filename).casefold()), None)
+        if filename.casefold().endswith(".disabled"):
             if tracked is not None:
                 return self.plan_enable(profile, [tracked])
             changes = [(path, path.with_suffix(""))]
@@ -987,11 +1027,11 @@ class Modrinth:
 
     def remove(self, profile: Profile, filename: str) -> None:
         path = profile.mods_dir / safe_filename(filename)
-        if not filename.removesuffix(".disabled").lower().endswith(".jar") or not path.is_file():
+        if not mod_filename(filename).casefold().endswith(".jar") or not path.is_file():
             raise LauncherError("Файл мода не найден.")
         installed = self.installed(profile)
         entry = next((key for key, mod in installed.items()
-                      if mod["filename"].casefold() == filename.removesuffix(".disabled").casefold()), None)
+                      if mod["filename"].casefold() == mod_filename(filename).casefold()), None)
         from local_mods import check_mod_changes
         check_mod_changes(profile, [filename], {})
         if entry is None:

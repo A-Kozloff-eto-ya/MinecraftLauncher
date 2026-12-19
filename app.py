@@ -69,10 +69,11 @@ class LauncherWindow:
                 item for item in recent if isinstance(item, str) and item in self.profiles
             ))[:8]
         self.selected_id = settings.get("selected_build")
-        if self.selected_id not in self.profiles:
+        if not isinstance(self.selected_id, str) or self.selected_id not in self.profiles:
+            loader = settings.get("loader")
             legacy = next((profile.id for profile in self.profiles.values()
                            if (profile.version, profile.loader) ==
-                           (settings.get("version"), LOADERS.get(settings.get("loader")))), None)
+                           (settings.get("version"), LOADERS.get(loader) if isinstance(loader, str) else None)), None)
             self.selected_id = legacy or next(iter(self.profiles), None)
         self.nickname = tk.StringVar(value=settings.get("nickname", "Player"))
         self.memory = tk.StringVar(value=settings.get("memory", "4096"))
@@ -452,7 +453,9 @@ class LauncherWindow:
         if profile.loader == "vanilla" or profile.loader_version:
             return profile
         pinned = self.game.select_loader_version(profile.version, profile.loader)
-        return self.store.save(replace(profile, loader_version=pinned))
+        fixed = self.store.save(replace(profile, loader_version=pinned))
+        self.post(lambda item: self.profiles.update({item.id: item}), fixed)
+        return fixed
 
     def protected(self, profile, action, reason="Перед изменением модов"):
         from world_backups import WorldBackups

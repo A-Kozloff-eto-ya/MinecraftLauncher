@@ -1,10 +1,11 @@
 """Desktop commands for catalog searches, local files and mod update transactions."""
+import os
 import uuid
 from urllib.parse import quote
 
 from desktop_files import destination, open_file
 from launcher_core import (MODRINTH_API, LauncherError, ModDependencyUnavailable, ModFileConflict,
-                           ModVersionConflict, display_mod_version, fetch_json, read_json, write_json)
+                           ModVersionConflict, display_mod_version, fetch_json, mod_filename, read_json, write_json)
 from local_mods import export_mods, import_preview
 from mod_sources import recognize_local_mods
 from mod_versioning import ModVersionChanges
@@ -13,6 +14,17 @@ from mod_cache import ModCache, image_data
 
 
 class ModCommands:
+    @staticmethod
+    def _active_mod_count(profile):
+        try:
+            with os.scandir(profile.mods_dir) as files:
+                return sum(1 for item in files if item.name.lower().endswith(".jar")
+                           and item.is_file(follow_symlinks=False))
+        except FileNotFoundError:
+            return 0
+        except OSError:
+            return None
+
     def _cmd_catalog_library(self, action="list", project="", title=""):
         path = self.base / "catalog-library.json"
         with self.library_lock:
@@ -57,7 +69,7 @@ class ModCommands:
                     if target:
                         facets.append(["versions:" + target.version])
                     results = self.api.search_projects(facets, query, offset, limit, sort, category)
-                    installed = []
+                    installed = self._installed_packs(target, kind) if target else []
                 finish_operation()
                 return results | {"installed": installed}
         finally:
@@ -83,12 +95,13 @@ class ModCommands:
         def plan():
             checks = self.api.dependency_checks(profile)
             resolved, files = self.api.plan_install(profile, {"project_id": project, "title": title}, checks=checks)
+            if not resolved:
+                return {"existing": True, "installed": list(self.api.installed(profile)),
+                        "modCount": self._active_mod_count(profile)}
             changes, install_plan = self.api.plan_enable(
                 profile, [key for mod in resolved.values() for key in mod["requires"]], resolved=resolved, files=files,
                 checks=checks,
             )
-            if not resolved:
-                return None
             install_mods, install_files = install_plan
             installed = self.api.installed(profile)
             checks.validates_local_changes(
@@ -100,7 +113,7 @@ class ModCommands:
             def install(_):
                 self._protect(profile)
                 self.api.toggle(profile, changes, install_plan, self._status)
-                return list(self.api.installed(profile))
+                return {"installed": list(self.api.installed(profile)), "modCount": self._active_mod_count(profile)}
 
             return self._confirm(
                 install,
@@ -128,7 +141,7 @@ class ModCommands:
             cache = self.mod_caches[identifier]
             rows = cache.inspect(profile.mods_dir, files)
         for filename, title, version, local in rows:
-            original = filename.removesuffix(".disabled")
+            original = mod_filename(filename)
             project, remote = by_file.get(original.casefold(), (None, {}))
             if catalog_only and not project:
                 continue
@@ -358,7 +371,7 @@ class ModCommands:
         def plan():
             changes, actions = self.api.plan_toggle(profile, filename)
             checks = self.api.dependency_checks(profile)
-            if filename.endswith(".disabled"):
+            if filename.casefold().endswith(".disabled"):
                 installed = self.api.installed(profile)
                 checks.validates_local_changes(
                     (name for name, _, _ in self.api.list_files(profile, installed=installed)), installed, (),

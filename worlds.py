@@ -41,7 +41,15 @@ class WorldMetadata:
         return struct.unpack(">" + kind, self.read(struct.calcsize(kind)))[0]
 
     def string(self):
-        return self.read(self.number("H")).replace(b"\xc0\x80", b"\0").decode("utf-8", errors="replace")
+        # Java's modified UTF-8 represents supplementary characters as two surrogate code units.
+        data = self.read(self.number("H")).replace(b"\xc0\x80", b"\0")
+        try:
+            text = data.decode("utf-8", errors="surrogatepass")
+        except UnicodeDecodeError:
+            return data.decode("utf-8", errors="replace")
+        if b"\xed" in data:
+            return text.encode("utf-16-le", errors="surrogatepass").decode("utf-16-le", errors="replace")
+        return text
 
     def compound(self, path=(), depth=0):
         if depth > 64:
@@ -152,18 +160,19 @@ def import_world(profile, world: World, name: str):
 def world_compatibility(game, profile, world: World) -> tuple[str, str]:
     if world.damaged:
         return "block", "Не удалось прочитать level.dat. Выбери исправную резервную копию."
-    if world.version == profile.version:
-        return "ok", ""
-    target_data = game.world_version(profile)
+    target_data = game.world_version(profile) if world.data_version is not None else None
     if isinstance(world.data_version, int) and target_data is not None:
         comparison = (world.data_version > target_data) - (world.data_version < target_data)
+    elif world.version == profile.version:
+        return "ok", ""
     elif world.version and all(re.fullmatch(r"\d+(?:\.\d+){1,2}", item)
                                for item in (world.version, profile.version)):
-        source, target = (tuple(map(int, item.split("."))) for item in (world.version, profile.version))
+        source, target = (tuple(map(int, item.split("."))) + (0,) * (2 - item.count("."))
+                          for item in (world.version, profile.version))
         comparison = (source > target) - (source < target)
     else:
         return "warn", "Совместимость мира определить не удалось. При открытии Minecraft может изменить сохранение."
-    label = world.version or f"DataVersion {world.data_version}"
+    label = world.version if world.version and world.version != profile.version else f"DataVersion {world.data_version}"
     if comparison > 0:
         return "block", f"Мир сохранён в более новой версии ({label}). Для Minecraft {profile.version} импорт заблокирован."
     if comparison < 0:

@@ -8,7 +8,7 @@ const server=require('./browser.cjs').uiServer();
  let browser;
  try{
   browser=await chromium.launch(launchOptions);
-  for(const mode of ['auto','skip-ready','skip-download','manual','notes','offline','current','retry']){
+  for(const mode of ['auto','skip-ready','skip-download','manual','notes','early-notes','offline','current','retry']){
    const page=await browser.newPage({viewport:{width:860,height:600}}), errors=[];
    page.on('pageerror',error=>errors.push(String(error)));
    await page.addInitScript(mode=>{
@@ -24,6 +24,7 @@ const server=require('./browser.cjs').uiServer();
       update_cancel:idle,auto_update:args.enabled,
       update_check:mode==='offline'?{...idle,phase:'error',error:'GitHub не отвечает.'}:mode==='current'?{...idle,phase:'current'}:
        mode==='retry'?{...available,phase:'retry',error:'Предыдущее автообновление не завершилось.'}:available};
+     if(mode==='early-notes'&&command==='update_check')await new Promise(resolve=>window.finishCheck=resolve);
      if(command==='update_download')return {ok:true,data:await new Promise(resolve=>{downloadResolve=resolve;})};
      return {ok:true,data:data[command]};
     }}};
@@ -45,6 +46,11 @@ const server=require('./browser.cjs').uiServer();
     if(mode!=='current')assert.match(await page.locator('#toast').textContent(),/GitHub|Предыдущее/);
    }else{
     await modal.waitFor({state:'visible'});
+    if(mode==='early-notes'){
+     await modal.getByRole('button',{name:'Релизы на GitHub'}).click();
+     assert.equal(await count('update_release'),1);
+     await page.evaluate(()=>window.finishCheck());
+    }
     await page.waitForFunction(()=>document.querySelector('#update-bar').value===50);
     assert.equal(await modal.locator('#update-current').textContent(),'1.3.2');
     assert.equal(await modal.locator('#update-version').textContent(),'1.3.3');
@@ -62,7 +68,7 @@ const server=require('./browser.cjs').uiServer();
      await page.evaluate(()=>window.finishDownload());
      const install=modal.getByRole('button',{name:'Установить и перезапустить'});
      await install.waitFor();
-     if(mode==='manual'||mode==='notes'){
+     if(mode==='manual'||mode==='notes'||mode==='early-notes'){
       assert.equal(await modal.locator('#update-countdown').count(),0);
       assert.equal(await count('update_install'),0);
       await install.click();

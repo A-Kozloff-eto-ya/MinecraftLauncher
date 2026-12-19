@@ -13,7 +13,7 @@ const pickerConfig={
 function pickFiles(purpose,{filename='',initial}={}){
  return new Promise(resolve=>{
   const [title,format]=pickerConfig[purpose],saving=purpose.endsWith('_export'),multiple=purpose==='mod_import';
-  let page=null,picked=new Set(),places=[],replaceTarget=null,serial=0,limit=120;
+  let page=null,picked=new Set(),places=[],replaceTarget=null,serial=0,limit=120,browsing=false;
   const done=choice=>{closeModal(true);resolve(choice);};
   modal(title,`<div class="file-picker">
      <div class="picker-path"><button type="button" class="btn icon" id="file-up" aria-label="Папка выше" title="Папка выше">${ico('up')}</button>
@@ -30,9 +30,13 @@ function pickFiles(purpose,{filename='',initial}={}){
     label:saving?'Сохранить':'Открыть',icon:saving?'download':'folder',eyebrow:format,wide:true,
     cancel:()=>resolve(null),
     submit:async()=>{
-     if(!page)return;
+     if(!page||browsing||address.value!==page.path)return;
      if(!saving){if(picked.size)done({paths:[...picked]});return;}
-     const target=await rpc('file_target',{purpose,path:page.path,filename:val('file-name')});
+     let target;
+     panel.inert=true;
+     try{target=await rpc('file_target',{purpose,path:page.path,filename:val('file-name')});}
+     finally{panel.inert=false;}
+     if(!panel.isConnected||!dialog.open)return;
      if(target.exists&&replaceTarget!==target.path){
       replaceTarget=target.path;notice('Файл с таким именем уже есть. Подтверди замену или укажи другое имя.');
       submit.textContent='Подтвердить замену';return;
@@ -43,6 +47,10 @@ function pickFiles(purpose,{filename='',initial}={}){
     filter=$('#file-filter',panel),up=$('#file-up',panel),submit=$('button[type=submit]',dialog);
   const notice=message=>{const el=$('#file-notice',panel);el.hidden=!message;el.textContent=message||'';};
   const resetReplace=()=>{replaceTarget=null;submit.textContent=saving?'Сохранить':'Открыть';notice('');};
+  function syncSelection(){
+   list.inert=browsing||address.value!==page?.path;
+   submit.disabled=!page||list.inert||(!saving&&!picked.size)||Boolean(dialog.dataset.submitting);
+  }
   function draw(){
    if(!page)return;
    const needle=fold(filter.value.trim()),entries=page.entries.filter(item=>fold(item.name).includes(needle));
@@ -53,10 +61,12 @@ function pickFiles(purpose,{filename='',initial}={}){
    const status=$('#file-selected',panel);
    if(status)status.textContent=picked.size?`Выбрано файлов: ${picked.size}`:(multiple?'Можно выбрать несколько файлов.':format);
    if(status)status.title=status.textContent;
-   submit.disabled=(!saving&&!picked.size)||Boolean(dialog.dataset.submitting);
+   syncSelection();
   }
   async function go(path,fallback=false){
    const request=++serial;
+   browsing=true;resetReplace();syncSelection();
+   list.setAttribute('aria-busy','true');
    try{
     const result=await rpc('file_browse',{purpose,path});
     if(!panel.isConnected||request!==serial)return;
@@ -66,7 +76,12 @@ function pickFiles(purpose,{filename='',initial}={}){
     if(!panel.isConnected||request!==serial)return;
     if(fallback){go();return;}
     if(!page)list.textContent='Папку не удалось открыть.';
+    else address.value=page.path;
     notice(error.message);
+   }finally{
+    if(request===serial){
+     browsing=false;list.removeAttribute('aria-busy');syncSelection();
+    }
    }
   }
   function paintPlaces(){
@@ -81,7 +96,7 @@ function pickFiles(purpose,{filename='',initial}={}){
    for(const option of list.querySelectorAll('.picker-row'))option.setAttribute('aria-pressed',String(picked.has(option.dataset.path)));
    const status=$('#file-selected',panel);
    if(status)status.textContent=picked.size===1&&!multiple?item.name:`Выбрано файлов: ${picked.size}`;
-   submit.disabled=!saving&&!picked.size;
+   syncSelection();
    if(status)status.title=status.textContent;
    row.focus({preventScroll:true});
   }
@@ -97,6 +112,7 @@ function pickFiles(purpose,{filename='',initial}={}){
   });
   up.addEventListener('click',()=>{if(page?.parent)go(page.parent);});
   $('#file-go',panel).addEventListener('click',()=>go(address.value));
+  address.addEventListener('input',()=>{resetReplace();syncSelection();});
   address.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();go(address.value);}});
   filter.addEventListener('input',()=>{limit=120;draw();});
   $('#file-name',panel)?.addEventListener('input',resetReplace);

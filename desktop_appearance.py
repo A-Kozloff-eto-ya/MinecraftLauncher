@@ -183,9 +183,7 @@ class AppearanceCommands:
                 raise LauncherError("Подтверди публикацию скина и плаща в общей галерее.")
             self.looks.equip(look)
             if self.appearance.shared_source:
-                self.settings["skin_consent"] = self._skin_consent_key()
-                self.settings["skin_sync"] = None
-                self._save()
+                self._save(skin_consent=self._skin_consent_key(), skin_sync=None)
                 try:
                     self.appearance.publish(self.settings["nickname"], self._status)
                 except SKIN_ERRORS as exc:

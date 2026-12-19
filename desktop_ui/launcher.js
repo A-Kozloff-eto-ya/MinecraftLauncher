@@ -228,7 +228,7 @@ function home(){
   <div id="instances">${libraryRows()}</div></div>
  </section>`;
 }
-const {catalogTarget,catalogChoice,switchCatalog,discover,catalogLoad,paintCatalog,
+const {catalogTarget,catalogChoice,switchCatalog,discover,catalogLoad,catalogCommit,markInstalled,matchesTarget,
        watchCatalogEnd,cancelSearch,queueSearch,leaveCatalog}=createCatalog({$,s,by,selected,btn,rpc,handle});
 const {content,modList,filterModRows,paintModRows,releaseMods,reloadMods,syncModSelection,
        setModConflictJump,showConflictMod,returnModUpdates}=createModContent({
@@ -401,6 +401,8 @@ async function navigate(route,id=null,push=true){
  if(push&&changed){history=[...history.slice(0,index+1),[route,id]];index++;}
  if(route==='detail'&&s.detail!==id){
   s.tab='overview';s.mods=null;s.modUndo=null;s.modNames.clear();s.modQuery='';s.modFilter='all';s.filtered=null;s.selected=id;
+  s.packTarget=id;
+  if(by(id).loader!=='vanilla')s.target=id;
  }
  if(kind){
   switchCatalog(kind);
@@ -528,7 +530,7 @@ dialog.addEventListener('cancel',e=>{
 function versionsSummary(changes){
  return `<ul class="mod-update-summary">${changes.map(change=>`<li><strong>${esc(change.title)}</strong><span>${esc(change.old)} → ${esc(change.new)}${change.enabled?'':' · останется отключённым'}</span></li>`).join('')}</ul>`;
 }
-async function confirmPlan(d,done,back){
+async function confirmPlan(d,done,back,commit=args=>rpc('commit',args)){
  if(!d)return;
  const entries=(d.entries||[]).map((e,i)=>{
   const statuses={ok:'Добавить',warn:'Всё равно добавить',conflict:'Заменить файл',skip:'Пропустить',block:'Заблокировано'};
@@ -547,7 +549,7 @@ async function confirmPlan(d,done,back){
     try{result=await rpc('commit',args);}catch(error){closeModal(true);reportError(error);return;}
     closeModal(true);if(done)await done(result);return;
    }
-   closeModal(true);const result=await rpc('commit',args);if(done)await done(result);
+   closeModal(true);const result=await commit(args);if(done)await done(result);
   }});
 }
 const {switchModVersion,bulkModUpdates}=createVersions({$,s,by,current,dialog,rpc,modal,closeModal,showModText,paintCancel,mountSelects,closeSelect,checkbox,field,select,esc,val,notify,reloadMods,confirmPlan,setModConflictJump,showConflictMod,reportError,lines,btn,ico});
@@ -598,7 +600,9 @@ function showModText(element,source,projectKey,kind='mod'){
  });
 }
 async function project(key){
+ const route=s.route,detail=s.detail,kindAtOpen=s.catalog.kind,form=dialog.open?$('form',dialog):null;
  const x=await rpc('project',{project:key}),pics=(x.gallery||[]).map(p=>media(p.url)).filter(Boolean);
+ if(s.route!==route||s.detail!==detail||s.catalog.kind!==kindAtOpen||form!==(dialog.open?$('form',dialog):null))return;
  const kind=Object.hasOwn(catalogKinds,x.project_type)?x.project_type:'mod';
  const description=typeof x.description==='string'?x.description.trim():'',summary=summaryText(description);
  const body=(typeof x.body==='string'&&x.body.trim())||(/<[a-z]/i.test(description)?description:'');
@@ -682,16 +686,25 @@ menu.addEventListener('keydown',e=>{
  items[next]?.scrollIntoView({block:'nearest'});
 });
 const artwork=coverTools({by,esc,rpc,modal,closeModal,pickFiles,notify,refresh,dialog,motionAllowed,locked});
+function discardStalePlan(plan,kind,identifier){
+ if(matchesTarget(kind,identifier)&&!dialog.open&&!updateDialog.open)return false;
+ if(plan?.token)rpc('cancel',{token:plan.token}).catch(()=>{});
+ return true;
+}
 const actions={
  coverEdit:artwork.edit,
  packKind:kind=>{if(kind!==s.catalog.kind&&Object.hasOwn(catalogKinds,kind))return navigate('discover',kind);},
  async packPlan(project){
   const kind=s.catalog.kind,identifier=catalogTarget()?.id;
   const plan=await rpc('pack_plan',{kind,project,identifier});
-  await confirmPlan(plan,async result=>{
+  if(discardStalePlan(plan,kind,identifier))return;
+  const complete=async result=>{
    if(result.confirm)return confirmPlan(result,async id=>{await refresh(false);await navigate('detail',id);notify('Модпак установлен.');});
-   notify('Установлено · '+result.installed);
-  });
+   markInstalled(kind,identifier,[project]);
+   notify(result.warning||((result.existing?'Уже установлено · ':'Установлено · ')+result.installed),Boolean(result.warning));
+  };
+  if(plan.existing)return complete(plan);
+  await confirmPlan(plan,complete,undefined,catalogCommit(kind,identifier,project));
  },
  ...tools({s,btn,by,esc,rpc,modal,closeModal,field,input,select,val,notify,refresh,launchBuild,reloadMods,lines,dialog,$}),
  repairFromTools:id=>{closeModal();return actions.repair(id);},
@@ -730,12 +743,24 @@ const actions={
  },
  install:async key=>{
   const c=s.catalog,identifier=s.target,hit=c.hits.find(h=>h.project_id===key);
-  if(hit&&by(identifier))await confirmPlan(await rpc('install',{identifier,project:key,title:hit.title}),installed=>{
-   notify('Мод установлен.');
-   if(s.route==='discover'&&c.kind==='mod'&&s.target===identifier&&Array.isArray(installed)){
-    const previous=c.installed;c.installed=new Set(installed);paintCatalog(previous);
+  if(!hit||!by(identifier))return;
+  const plan=await rpc('install',{identifier,project:key,title:hit.title});
+  if(discardStalePlan(plan,'mod',identifier))return;
+  const complete=async result=>{
+   notify(plan.existing?'Мод уже установлен.':'Мод установлен.');
+   const installed=Array.isArray(result)?result:result.installed;
+   const profile=by(identifier);
+   if(profile&&Number.isInteger(result.modCount)){
+    profile.modCount=result.modCount;
+    if(s.route==='home'&&profile===(by(s.recent[0])||selected()||s.profiles[0])){
+     $('.feature .edition').innerHTML=featuredInfo(profile);
+    }
    }
-  });
+   if(Array.isArray(installed))await markInstalled('mod',identifier,installed);
+   if(s.detail===identifier&&s.tab==='content')await reloadMods();
+  };
+  if(plan?.existing)return complete(plan);
+  await confirmPlan(plan,complete,undefined,catalogCommit('mod',identifier,key));
  },
  saveSettings:async()=>{await rpc('settings',{nickname:val('nickname'),memory:val('memory'),java:val('java'),reduce_motion:checked('reduced-motion')});await refresh();notify('Настройки сохранены.');},
  checkUpdate:()=>updateFlow(),skipUpdate,installUpdate,

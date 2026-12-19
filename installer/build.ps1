@@ -10,6 +10,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+if (Test-Path -LiteralPath $Python -PathType Leaf) {
+    $Python = (Resolve-Path -LiteralPath $Python).ProviderPath
+}
 $compilerExe = (Get-Command $Compiler -CommandType Application).Source
 $architecture = & $Python -c 'import platform; print(platform.machine().lower())'
 if ($LASTEXITCODE -ne 0 -or $architecture -ne 'amd64') {
@@ -27,6 +30,8 @@ try {
 }
 
 $buildDir = if ($BuildDirectory) { $BuildDirectory } else { Join-Path $project "build\installer\$launcherVersion" }
+# PyInstaller uses the caller's working directory, Inno Setup uses the script directory.
+$buildDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($buildDir)
 if (!$OutputDirectory) {
     $OutputDirectory = Join-Path $project "dist\installer\$launcherVersion"
 }

@@ -88,6 +88,9 @@ const server=uiServer();
   await page.locator('#mod-search').fill('demo999.jar');
   await page.getByText('Test 999',{exact:true}).waitFor();
   await page.locator('.installed-result:only-child .mod-image img').evaluate(img=>img.decode());
+  await click('[data-do=discoverFor]');
+  await click('[data-do=packKind][data-key=shader]');
+  await page.locator('[data-project="demoShader"][data-installed=true]').getByRole('button',{name:'Установлен',disabled:true}).waitFor();
   assert.deepEqual(errors,[]);
   console.log('OK Python bridge, archive, restore, diagnosis and search;',mounted,'mounted of 1000 mods');
  }finally{

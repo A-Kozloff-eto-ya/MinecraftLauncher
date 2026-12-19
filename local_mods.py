@@ -208,6 +208,9 @@ class ModImport:
         self.temp.cleanup()
 
     def add(self, target, stream, status):
+        if target.parts[0] == "mods" and target.suffix.casefold() == ".disabled":
+            # Use a consistent spelling for new imports.
+            target = target.with_suffix(".disabled")
         index = len(self.entries)
         if index >= MAX_IMPORT_ENTRIES:
             raise LauncherError("Импорт слишком большой. Раздели его на несколько операций.")
@@ -286,6 +289,11 @@ class ModImport:
                 ensure_destination(self.profile.directory, entry.relative)
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 backup = None
+                if entry.relative.parts[0] == "mods":
+                    counterpart = (destination.with_suffix("") if destination.suffix == ".disabled"
+                                   else destination.with_name(destination.name + ".disabled"))
+                    if counterpart.exists():
+                        raise LauncherError(f"Файл {counterpart.name} появился после проверки. Повтори импорт.")
                 if destination.exists():
                     if entry.state != "conflict":
                         raise LauncherError(f"Файл {entry.relative} появился после проверки.")

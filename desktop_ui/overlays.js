@@ -149,6 +149,11 @@ export function mountSelects(root,renderChoice){
    }
    const key=e=>{
     if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close(true);return;}
+    if(e.target===filter&&e.key==='Enter'&&!e.isComposing){
+     e.preventDefault();e.stopPropagation();
+     list.querySelector('[role=option]')?.click();
+     return;
+    }
     if(e.key==='Tab'){close();return;}
     if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
     if(e.target===filter&&(e.key==='Home'||e.key==='End'))return;

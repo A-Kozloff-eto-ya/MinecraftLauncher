@@ -17,7 +17,7 @@ from operation import checkpoint, copy_stream, finish_operation
 
 
 BUILD_FILE = ".launcher-build.json"
-PORTABLE_METADATA = {".launcher-mods.json", ".launcher-appearance.json"}
+PORTABLE_METADATA = {".launcher-mods.json", ".launcher-appearance.json", ".launcher-packs.json"}
 GENERATED_DIRS = {"logs", "crash-reports", "quickplay", "screenshots", "customskinloader",
                   "natives", "libraries", "assets", "versions", "runtime", ".fabric", ".mixin.out"}
 GENERATED_FILES = {"stdout.log", "debug.log", "usercache.json", "usernamecache.json", "launcher-build.json",
@@ -128,7 +128,12 @@ class BuildStore:
                 data = read_json(build_path, None)
                 if data is None and legacy:
                     version, loader = legacy
-                    receipt = read_json(directory / ".launcher-profile.json", {})
+                    try:
+                        receipt = read_json(directory / ".launcher-profile.json", {})
+                    except (ValueError, RecursionError):
+                        receipt = {}
+                    if not isinstance(receipt, dict):
+                        receipt = {}
                     profile = Profile(version, loader, directory, id=uuid.uuid4().hex,
                                       loader_version=receipt.get("loader_version"))
                     profile = replace(profile, name=f"Minecraft {profile.edition}")
@@ -140,7 +145,7 @@ class BuildStore:
                 if profile.id in result:
                     raise LauncherError("Повторяющийся идентификатор сборки.")
                 result[profile.id] = profile
-            except (OSError, ValueError, TypeError, KeyError, LauncherError) as exc:
+            except (OSError, ValueError, TypeError, KeyError, RecursionError, LauncherError) as exc:
                 self.warn(directory, exc)
 
         for path in sorted(self.root.iterdir()):
@@ -182,6 +187,8 @@ class BuildStore:
 
     @classmethod
     def from_metadata(cls, directory: Path, data: dict) -> Profile:
+        if not isinstance(data, dict) or not isinstance(data.get("id"), str):
+            raise LauncherError("Повреждено описание сборки.")
         loader = data["loader"]
         if loader not in LOADERS.values():
             raise LauncherError(f"Неподдерживаемый загрузчик: {loader}")

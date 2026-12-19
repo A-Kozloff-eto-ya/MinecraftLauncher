@@ -1,3 +1,4 @@
+import hashlib
 import json
 import io
 import gzip
@@ -66,6 +67,24 @@ class BuildToolsTest(unittest.TestCase):
         (world / "region/r.0.0.mca").write_bytes(b"old")
         (world / "level.dat").write_bytes(level_data())
         return world
+
+    def test_java_world_title_keeps_supplementary_characters(self):
+        world = self.make_world()
+        raw = gzip.decompress(level_data("abcdef"))
+        (world / "level.dat").write_bytes(gzip.compress(raw.replace(b"abcdef", b"\xed\xa0\xbd\xed\xb8\x80")))
+        self.assertEqual(self.app._cmd_worlds(self.id)["worlds"][0]["title"], "😀")
+        self.app._cmd_world_backup(self.id, "Village")
+        self.assertEqual(self.app._cmd_backups()[0]["title"], "😀")
+
+    def test_world_data_version_takes_priority_over_display_name(self):
+        world = self.make_world()
+        raw = gzip.decompress(playable_level()).replace(b"1.20.1", b"1.21.1")
+        (world / "level.dat").write_bytes(gzip.compress(raw))
+        with patch.object(self.app.game, "world_version", return_value=3464):
+            self.assertEqual(self.app._cmd_worlds(self.id)["worlds"][0]["state"], "block")
+            with self.assertRaisesRegex(LauncherError, "DataVersion"):
+                self.app._cmd_world_copy(self.id, "Village", self.id, "Copy")
+        self.assertFalse((world.parent / "Copy").exists())
 
     def test_quick_play_crash_points_to_exact_archive_once(self):
         self.make_world()
@@ -505,6 +524,135 @@ class BuildToolsTest(unittest.TestCase):
                 plan = self.app._cmd_pack_plan(kind,"demo",self.id)
                 with self.assertRaises(LauncherError):
                     self.app._cmd_commit(plan["token"])
+
+    def test_already_installed_mod_returns_current_status_even_if_disabled(self):
+        (self.p.mods_dir / "demo.jar.disabled").touch()
+        self.p.mods_receipt.write_text(json.dumps({"demo": {"filename": "demo.jar", "version": "1"}}))
+        with patch.object(self.app.api, "download") as download:
+            result = self.app._cmd_install(self.id, "demo", "Demo")
+            self.assertEqual(result, {"existing": True, "installed": ["demo"], "modCount": 0})
+            self.assertIsNone(self.app.pending)
+            download.assert_not_called()
+
+    def test_pack_status_follows_build_kind_and_verified_zip(self):
+        blob = io.BytesIO()
+        with ZipFile(blob, "w") as archive:
+            archive.writestr("pack.mcmeta", "{}")
+        payload = blob.getvalue()
+        file = dict(filename="Pack.zip", size=len(payload), hashes={"sha512": hashlib.sha512(payload).hexdigest()})
+        version = dict(date_published="2026", version_type="release", project_id="demo",
+                       version_number="1.0", game_versions=[self.p.version], files=[file])
+        info = dict(project_type="shader", id="demo", title="Demo")
+        other = self.app.store.create(name="Other", version=self.p.version, loader="vanilla")
+        self.app._changes(other)
+
+        def search(identifier, kind="shader"):
+            with patch.object(self.app.api, "search_projects", return_value={"hits": [], "total_hits": 0}):
+                return self.app._cmd_search(identifier, kind=kind)["installed"]
+
+        with (patch("desktop_catalog.fetch_json", side_effect=[info, [version]] * 3),
+              patch.object(self.app.api, "download", side_effect=lambda _, path: path.write_bytes(payload)) as download):
+            plan = self.app._cmd_pack_plan("shader", "demo", self.id)
+            self.app._cmd_cancel(plan["token"])
+            self.assertEqual(search(self.id), [])
+            plan = self.app._cmd_pack_plan("shader", "demo", self.id)
+            self.app._cmd_commit(plan["token"])
+            self.assertEqual(search(self.id), ["demo"])
+            self.assertEqual(search(self.id, "resourcepack"), [])
+            self.assertEqual(search(other.id), [])
+            copy = self.app._cmd_copy(self.id, "Copy", False)
+            self.assertEqual(search(copy), ["demo"])
+            target = self.p.directory / "shaderpacks" / file["filename"]
+            target.write_bytes(b"x" * len(payload))
+            self.assertEqual(search(self.id), [])
+            target.unlink()
+            self.assertEqual(search(self.id), [])
+            self.assertEqual(search(copy), ["demo"])
+            # A ZIP installed before the launcher started saving pack metadata.
+            legacy = other.directory / "shaderpacks" / file["filename"]
+            legacy.parent.mkdir()
+            legacy.write_bytes(payload)
+            self.assertTrue(self.app._cmd_pack_plan("shader", "demo", other.id)["existing"])
+            self.assertEqual(search(other.id), ["demo"])
+            download.assert_called_once()
+
+    def test_catalog_automatically_links_local_packs_and_remembers_them(self):
+        receipt = self.p.directory / ".launcher-packs.json"
+        for kind, directory in (("resourcepack", "resourcepacks"), ("shader", "shaderpacks")):
+            folder = self.p.directory / directory
+            folder.mkdir()
+            local = folder / "Мой набор.ZIP"
+            with ZipFile(local, "w") as archive:
+                archive.writestr("data", kind)
+            payload = local.read_bytes()
+            digest = hashlib.sha512(payload).hexdigest()
+            version = {"project_id": kind, "files": [{"filename": "original.zip", "hashes": {"sha512": digest}}]}
+            (folder / "broken.zip").write_bytes(b"not an archive")
+            (folder / "ignored.txt").write_bytes(payload)
+            page = {"hits": [{"project_id": kind}], "total_hits": 1}
+            with (patch.object(self.app.api, "search_projects", return_value=page),
+                  patch.object(self.app.api, "versions_by_hash", return_value={digest: version}) as lookup,
+                  patch.object(self.app.api, "download") as download):
+                result = self.app._cmd_search(self.id, kind=kind, request=kind)
+                self.assertEqual(result["installed"], [kind])
+                self.assertEqual(json.loads(receipt.read_text("utf-8"))[kind][kind],
+                                 {"filename": local.name, "sha512": digest})
+                self.assertEqual(local.read_bytes(), payload)
+                self.app.pack_projects.clear()
+                renamed = local.rename(folder / "renamed.zip")
+                self.assertEqual(self.app._cmd_search(self.id, kind=kind)["installed"], [kind])
+                self.assertEqual(json.loads(receipt.read_text("utf-8"))[kind][kind]["filename"], renamed.name)
+                renamed.unlink()
+                self.assertEqual(self.app._cmd_search(self.id, kind=kind)["installed"], [])
+                lookup.assert_called_once_with([digest])
+                download.assert_not_called()
+        self.assertEqual(set(json.loads(receipt.read_text("utf-8"))), {"shader", "resourcepack"})
+
+    def test_pack_lookup_retries_network_errors_and_ignores_unverified_matches(self):
+        folder = self.p.directory / "shaderpacks"
+        folder.mkdir()
+        digests = []
+        for name in ("known", "new", "wrong", "unknown"):
+            path = folder / (name + ".zip")
+            with ZipFile(path, "w") as archive:
+                archive.writestr("data", name)
+            digests.append(hashlib.sha512(path.read_bytes()).hexdigest())
+        receipt = self.p.directory / ".launcher-packs.json"
+        receipt.write_text(json.dumps({"shader": {"old": {"filename": "known.zip", "sha512": digests[0]}}}))
+        info = {"project_id": "project", "files": [{"filename": "pack.zip", "hashes": {"sha512": digests[1]}}]}
+        wrong = dict(info, project_id="wrong")
+        with (patch.object(self.app.api, "search_projects", return_value={"hits": [], "total_hits": 0}),
+              patch.object(self.app.api, "versions_by_hash",
+                           side_effect=[LauncherError("offline"), {digests[1]: info, digests[2]: wrong}]) as lookup):
+            self.assertEqual(self.app._cmd_search(self.id, kind="shader")["installed"], ["old"])
+            for offset in (0, 20):
+                self.assertCountEqual(self.app._cmd_search(self.id, kind="shader", offset=offset)["installed"],
+                                      ["old", "project"])
+            self.assertEqual(lookup.call_count, 2)
+            self.assertCountEqual(lookup.call_args.args[0], digests[1:])
+            self.assertEqual(set(json.loads(receipt.read_text("utf-8"))["shader"]), {"old", "project"})
+
+    def test_pack_search_cannot_register_a_changed_file_or_cancelled_lookup(self):
+        folder = self.p.directory / "resourcepacks"
+        folder.mkdir()
+        path = folder / "pack.zip"
+        with ZipFile(path, "w") as archive:
+            archive.writestr("pack.mcmeta", "{}")
+        def lookup(digests):
+            if cancel:
+                self.app._cmd_cancel_search("request")
+            else:
+                path.unlink()
+            return {digests[0]: {"project_id": "demo", "files": [{"filename": "pack.zip",
+                                                                  "hashes": {"sha512": digests[0]}}]}}
+        with (patch.object(self.app.api, "search_projects", return_value={"hits": [], "total_hits": 0}),
+              patch.object(self.app.api, "versions_by_hash", side_effect=lookup)):
+            cancel = True
+            with self.assertRaises(OperationCancelled):
+                self.app._cmd_search(self.id, kind="resourcepack", request="request")
+            cancel = False
+            self.assertEqual(self.app._cmd_search(self.id, kind="resourcepack")["installed"], [])
+            self.assertFalse((self.p.directory / ".launcher-packs.json").exists())
 
     def test_download_progress_and_installer_cancel(self):
         import subprocess

@@ -115,7 +115,7 @@ export function createUpdater({s, $, rpc, notify, dialog, updateDialog, section,
  updateDialog.addEventListener('cancel',e=>{e.preventDefault();skipUpdate();});
  function showUpdateRelease(key){
   const run=updateRun;
-  if(run?.startup&&['downloading','ready'].includes(run.phase)){
+  if(run?.startup&&['checking','downloading','ready'].includes(run.phase)){
    run.awaitConfirmation=true;clearInterval(run.countdown);$('#update-countdown')?.remove();paintUpdate(run);
   }
   return rpc('update_release',{latest:key==='latest'});

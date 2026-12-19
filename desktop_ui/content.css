@@ -89,6 +89,7 @@ button.result-title:hover { color: var(--green-text) }
 .catalog-result .meta { flex-wrap: nowrap; overflow: hidden }
 .catalog-result .meta > span:not(:first-child) { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .catalog-result .btn { width: 100%; margin-top: 8px }
+.catalog-result[data-installed=true] > .btn:disabled { opacity: 1; background: var(--green-bg); color: var(--green-text) }
 .catalog-tail,.mods-actions { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: var(--space-3); color: var(--muted); font-size: 13px }
 .catalog-tail { margin-top: var(--space-3) }
 .catalog-tail .spinner { width: 16px; height: 16px }

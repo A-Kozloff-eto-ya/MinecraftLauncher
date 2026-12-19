@@ -1,4 +1,5 @@
 """Exercise the actual Python bridge in an isolated profile over stdio."""
+import hashlib
 import io
 import json
 import sys
@@ -42,9 +43,21 @@ def run(root):
     shots.mkdir()
     for name, color in (("дом.png", "green"), ("утро.jpg", "yellow")):
         Image.new("RGB", (480, 320), color).save(shots / name)
+    pack = profile.directory / "shaderpacks" / "Мой шейдер.zip"
+    pack.parent.mkdir()
+    with ZipFile(pack, "w") as archive:
+        archive.writestr("shaders/shaders.properties", "")
+    digest = hashlib.sha512(pack.read_bytes()).hexdigest()
+    def search(facets, *args):
+        hits = [{"project_id": "demoShader", "title": "Test Shader"}] if ["project_type:shader"] in facets else []
+        return {"hits": hits, "total_hits": len(hits)}
+    app.api.search_projects = search
+    app.api.versions_by_hash = lambda hashes: {digest: {"project_id": "demoShader", "files": [
+        {"filename": "original.zip", "hashes": {"sha512": digest}}]}} if hashes == [digest] else {}
     app._cmd_file_places = lambda: []
     allowed = {"file_places", "file_browse", "cover_preview", "cover_shots", "cover_image", "cover_save","snapshot", "select", "activity", "mods", "health", "worlds", "world_backup", "restore_world",
-               "mod_icons", "backups", "verify_backup", "world_recovery", "statistics", "downloads", "cancel", "cancel_operation"}
+               "mod_icons", "backups", "verify_backup", "world_recovery", "statistics", "downloads", "cancel", "cancel_operation",
+               "search", "cancel_search"}
     for line in sys.stdin:
         seq, command, args = json.loads(line)
         if command == "file_browse":

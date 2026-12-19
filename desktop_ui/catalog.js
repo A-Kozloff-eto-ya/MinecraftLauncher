@@ -18,7 +18,40 @@ export function createCatalog({$,s,by,selected,btn,rpc,handle}){
   }
  }
  const counts=new Intl.NumberFormat('ru',{notation:'compact',maximumFractionDigits:1});
- const catalogAction=(id,installed)=>installed?btn('Установлен','check','none',undefined,'',true):btn('Установить','plus',s.catalog.kind==='mod'?'install':'packPlan',id,'primary');
+ let installing;
+ function matchesTarget(kind,identifier){
+  return s.route==='discover'&&s.catalog.kind===kind&&catalogTarget()?.id===identifier;
+ }
+ function catalogAction(id,installed){
+  if(installing?.project===id&&matchesTarget(installing.kind,installing.identifier))
+   return btn('Установка…','','none',undefined,'',true);
+  return installed?btn('Установлен','check','none',undefined,'',true):btn('Установить','plus',s.catalog.kind==='mod'?'install':'packPlan',id,'primary');
+ }
+ function updateCard(id){
+  const card=$(`#catalog-results .result-list:not([inert]) [data-project="${CSS.escape(id)}"]`);
+  if(!card)return;
+  const installed=s.catalog.installed.has(id);
+  card.dataset.installed=String(installed);
+  card.lastElementChild.outerHTML=catalogAction(id,installed);
+ }
+ function catalogCommit(kind,identifier,project){
+  return async args=>{
+   installing={kind,identifier,project};
+   if(matchesTarget(kind,identifier))updateCard(project);
+   try{return await rpc('commit',args);}
+   finally{
+    installing=null;
+    if(matchesTarget(kind,identifier))updateCard(project);
+   }
+  };
+ }
+ function markInstalled(kind,identifier,projects){
+  if(!matchesTarget(kind,identifier))return;
+  const c=s.catalog,previous=c.installed;
+  if(c.visibility==='installed')return catalogLoad();
+  c.installed=kind==='mod'?new Set(projects):new Set([...previous,...projects]);
+  paintCatalog(previous);
+ }
  function catalogCard(h){
   const installed=s.catalog.installed.has(h.project_id);
   const title=catalogText(h.title);
@@ -90,8 +123,10 @@ export function createCatalog({$,s,by,selected,btn,rpc,handle}){
   clearTimeout(searchTimer);searchTimer=undefined;
   if(c.request)rpc('cancel_search',{request:c.request}).catch(()=>{});
   if(reset){
-   Object.assign(c,{hits:[],seen:new Set(),installed:new Set(),offset:0,total:0});
    const results=$('#catalog-results');
+   // Never leave the previous build's installation badges under a new target.
+   if(results&&c.targetId!==p?.id)results.replaceChildren();
+   Object.assign(c,{targetId:p?.id,hits:[],seen:new Set(),installed:new Set(),offset:0,total:0});
    if(results)results.scrollTop=0;
   }
   if(c.visibility==='installed'){
@@ -120,7 +155,11 @@ export function createCatalog({$,s,by,selected,btn,rpc,handle}){
     for(const hit of d.hits) if(!c.seen.has(hit.project_id)){
      c.seen.add(hit.project_id);c.hits.push({...hit,description:summaryText(hit.description)});
     }
-   c.offset+=d.hits.length;c.total=d.hits.length?d.total_hits:c.offset;c.installed=new Set(d.installed);
+   c.offset+=d.hits.length;c.total=d.hits.length?d.total_hits:c.offset;
+   // A commit can finish while this page is in flight, including its dependencies.
+   const installed=new Set(d.installed);
+   if(c.installed!==oldInstalled)for(const id of c.installed)installed.add(id);
+   c.installed=installed;
   }catch(err){if(serial===c.serial&&!err.cancelled)c.error=err.message;}
   finally{if(serial===c.serial){c.loading=false;c.request=null;paintCatalog(oldInstalled);}}
  }
@@ -138,8 +177,7 @@ export function createCatalog({$,s,by,selected,btn,rpc,handle}){
    for(const id of new Set([...oldInstalled,...c.installed])){
     const installed=c.installed.has(id);
     if(installed===oldInstalled.has(id))continue;
-    const card=list.querySelector(`[data-project="${CSS.escape(id)}"]`);
-    if(card){card.dataset.installed=String(installed);card.lastElementChild.outerHTML=catalogAction(id,installed);}
+    updateCard(id);
    }
   }
   const count=list.childElementCount;
@@ -180,6 +218,6 @@ export function createCatalog({$,s,by,selected,btn,rpc,handle}){
   catalogObserver=null;
   Object.assign(s.catalog,{hits:[],seen:new Set(),installed:new Set(),total:0,offset:0});
  }
- return {catalogTarget,catalogChoice,switchCatalog,discover,catalogLoad,paintCatalog,
+ return {catalogTarget,catalogChoice,switchCatalog,discover,catalogLoad,catalogCommit,markInstalled,matchesTarget,
          watchCatalogEnd,cancelSearch,queueSearch,leaveCatalog};
 }

@@ -14,7 +14,7 @@ from PIL import Image, ImageOps, ImageTk
 
 from build_ui import Form
 from file_picker import choose_path
-from launcher_core import MODRINTH_API, LauncherError, fetch_json, get_url
+from launcher_core import MODRINTH_API, LauncherError, fetch_json, get_url, mod_filename
 from local_mods import MOD_SUFFIXES, export_mods, import_preview, read_mod
 from pixel_ui import CARD, EDGE, GOLD, INK, MUTED, STONE, TEXT, TINT, WELL, InlinePanel, button, button_style, face, icon, message_view, raised_panel, show_dialog
 
@@ -591,7 +591,7 @@ class ModCatalog:
         if not files:
             ttk.Label(content, text=message, style="WellMuted.TLabel").pack(pady=23)
         for filename, title, version in files:
-            original = filename.removesuffix(".disabled")
+            original = mod_filename(filename)
             active = filename == original
             tracked = next(((key, data) for key, data in self.receipts.items()
                             if data["filename"].casefold() == original.casefold()), None)
@@ -828,7 +828,7 @@ class ModCatalog:
         profile = self.profile
         if not profile:
             return
-        enabling = filename.endswith(".disabled")
+        enabling = filename.casefold().endswith(".disabled")
         action = "Включить" if enabling else "Отключить"
 
         def confirm(result):
@@ -844,7 +844,7 @@ class ModCatalog:
                 )), finish)
 
             if len(changes) > 1 or resolved:
-                names = "\n".join(target.name.removesuffix(".disabled") for _, target in changes)
+                names = "\n".join(mod_filename(target.name) for _, target in changes)
                 downloads = "\n".join(item["title"] for item in resolved.values())
                 message = f"{profile.name}\n\n{names}" + (f"\n\nФайлы для загрузки\n{downloads}" if downloads else "")
                 show_dialog(self.app.root, f"{action} моды", message, accept=action, on_accept=apply)

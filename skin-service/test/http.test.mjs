@@ -46,6 +46,20 @@ function image(width, height, paint) {
 }
 
 const opaqueSkin = image(64, 64, (data) => data.fill(255));
+
+test("missing profiles and textures return the GET status without a body on HEAD", async () => {
+  const handle = createHandler(memoryStorage());
+  for (const path of ["/csl/Missing.json", "/csl/textures/" + "a".repeat(64), "/missing"]) {
+    const url = "https://test.example" + path;
+    const get = await handle(new Request(url));
+    const head = await handle(new Request(url, { method: "HEAD" }));
+    assert.equal(get.status, 404);
+    assert.equal(head.status, get.status);
+    assert.equal(head.headers.get("content-type"), get.headers.get("content-type"));
+    assert.equal(head.body, null);
+    assert.ok((await get.json()).error);
+  }
+});
 const oneSidedCape = image(64, 32, (data, width) => {
   const firstPanelPixel = (width + 1) * 4;
   data.set([220, 100, 25, 255], firstPanelPixel);

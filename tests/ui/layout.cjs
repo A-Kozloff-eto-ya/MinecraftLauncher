@@ -12,7 +12,11 @@ async function check(browser,url,width,height,deviceScaleFactor){
   const files=['Загрузки','Мои файлы','Сборки'].map(name=>({name,path:name}));
   const data={file_places:files,file_browse:{path:'Загрузки',entries:files},snapshot:state,activity:{},versions:{loaders:{},versions:profiles.map((_,i)=>({id:'1.'+i,type:'release'}))},
    mods:Array.from({length:140},(_,i)=>({name:'Мод '+i,enabled:true,file:'mod'+i+'.jar',version:'1.0'}))};
-  window.pywebview={api:{invoke:async cmd=>{
+  window.pywebview={api:{invoke:async (cmd,args)=>{
+   if(cmd==='file_browse'&&args.path==='Мои файлы'){
+    await new Promise(resolve=>window.finishBrowse=resolve);
+    return {ok:false,error:'Папка недоступна'};
+   }
    if(cmd==='search'){
     await new Promise(resolve=>window.finishSearch=resolve);
     return {ok:true,data:{hits:[{title:'Project',project_id:'project',description:'Mod'}],installed:[],total_hits:1}};
@@ -51,6 +55,16 @@ async function check(browser,url,width,height,deviceScaleFactor){
    return (!i||box.top-rows[i-1].getBoundingClientRect().bottom>=5)&&parseFloat(getComputedStyle(r).paddingInlineStart)>=12;
   })));
  }
+ await click('.picker-row');
+ const openFile=page.locator('#dialog button[type=submit]');
+ assert(await openFile.isEnabled());
+ await click('.picker-place[data-path="Мои файлы"]');
+ await page.waitForFunction(()=>window.finishBrowse!==undefined);
+ assert(await openFile.isDisabled(),'Cannot open a file from the previous directory while navigating');
+ await page.evaluate(()=>window.finishBrowse());
+ await page.getByText('Папка недоступна',{exact:true}).waitFor();
+ assert(await openFile.isEnabled());
+ assert.equal(await page.inputValue('#file-address'),'Загрузки');
  await page.keyboard.press('Escape');
  await stable('.feature',banner);
  await page.fill('#library-search','долина');
@@ -84,7 +98,9 @@ async function check(browser,url,width,height,deviceScaleFactor){
  const filter=await rect('.select-filter');
  await page.fill('.select-filter','1.27');
  await stable('.select-filter',filter);
- await page.keyboard.press('Escape');
+ await page.keyboard.press('Enter');
+ assert.equal(await page.inputValue('#new-version'),'1.27');
+ assert.equal(await page.locator('.select-panel:popover-open').count(),0);
  const field=await rect('#new-name');
  await page.locator('.modal-body').evaluate(el=>{
   const filler=document.createElement('div');filler.style.height='900px';el.append(filler);

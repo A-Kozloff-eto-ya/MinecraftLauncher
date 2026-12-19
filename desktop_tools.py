@@ -109,12 +109,12 @@ class BuildTools:
     def _cmd_build_java(self, identifier, java=None):
         def save():
             self._profile(identifier)
-            paths = self.settings.setdefault("build_java", {})
+            paths = self.settings["build_java"].copy()
             if java is None:
                 paths.pop(identifier, None)
             else:
                 paths[identifier] = self.game.custom_java(java) or ""
-            self._save()
+            self._save(build_java=paths)
         return self._job("Сохраняю Java…", save)
 
     def _protect(self, profile, reason="Перед изменением модов"):
@@ -169,7 +169,7 @@ class BuildTools:
     def _cmd_compare(self, identifier, other):
         def index(key):
             rows = self._cmd_mods(key, lazy_icons=True)
-            return {(m["project"] or m["file"].removesuffix(".disabled").casefold()): m for m in rows}
+            return {(m["project"] or m["file"].casefold().removesuffix(".disabled")): m for m in rows}
         a, b = index(identifier), index(other)
         def label(m):
             if not m:

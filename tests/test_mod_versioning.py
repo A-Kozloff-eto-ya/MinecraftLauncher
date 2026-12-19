@@ -242,6 +242,14 @@ class TestModVersioning(unittest.TestCase):
         self.change.undo(lambda _: None)
         self.assertEqual((self.mods / "old.jar.disabled").read_bytes(), b"old")
 
+    def test_update_and_undo_preserve_manually_disabled_filename(self):
+        original = "old.jar.DiSaBlEd"
+        (self.mods / "old.jar").rename(self.mods / original)
+        self.change.apply(self.change.plan("main", "new"), lambda _: None)
+        self.assertEqual([x.name for x in self.mods.iterdir()], ["new.jar.disabled"])
+        self.change.undo(lambda _: None)
+        self.assertEqual([x.name for x in self.mods.iterdir()], [original])
+
     def test_enabling_existing_dependency_is_previewed_and_reversible(self):
         self.versions["new"]["dependencies"] = [dependency("required", "dep", "lib")]
         self.previous["dep"] = {"title": "Библиотека", "filename": "lib.jar", "version": "lib", "version_id": "lib"}

@@ -7,17 +7,13 @@ from functools import lru_cache
 from http.client import HTTPException
 
 from build_profiles import is_link
-from launcher_core import LauncherError, read_json, safe_filename, write_json
+from launcher_core import LauncherError, mod_filename, read_json, safe_filename, write_json
 from local_mods import read_mod
 from operation import checkpoint, stream_digest
 
 ID = re.compile(r"[A-Za-z0-9]{1,64}")
 HASH = re.compile(r"[a-fA-F0-9]{128}")
 NON_MOD_FILES = {"sources-jar", "dev-jar", "javadoc-jar", "required-resource-pack", "optional-resource-pack", "signature"}
-
-
-def normalized(name):
-    return name.removesuffix(".disabled")
 
 
 def regular_stamp(path):
@@ -74,7 +70,7 @@ def catalog_record(version, filename, digest, known_versions, *, title=None):
                 pinned[project] = exact
         if relation.get("dependency_type") == "incompatible":
             incompatible.append({key: relation[key] for key in ("project_id", "version_id", "file_name") if relation.get(key)})
-    return {"title": title or version.get("name") or normalized(filename), "filename": normalized(filename),
+    return {"title": title or version.get("name") or mod_filename(filename), "filename": mod_filename(filename),
             "version": version["version_number"], "version_id": version["id"], "sha512": digest,
             "date_published": version.get("date_published"),
             "requires": requires, "required_versions": pinned, "incompatible": incompatible}
@@ -97,7 +93,7 @@ def recognize_local_mods(profile, api, *, filename=None, progress=None):
         filename = safe_filename(filename)
         if filename not in names:
             raise LauncherError("Файл мода не найден.")
-        project, item = by_name.get(normalized(filename).casefold(), (None, {}))
+        project, item = by_name.get(mod_filename(filename).casefold(), (None, {}))
         if project and item.get("version_id") and matches_receipt(directory / filename, item):
             report["linked"].append({"project": project, "file": filename})
             return report
@@ -105,7 +101,7 @@ def recognize_local_mods(profile, api, *, filename=None, progress=None):
     # checksum get checked. A changed binary can no longer inherit a catalog identity by filename.
     candidates = []
     for name in names:
-        _, item = by_name.get(normalized(name).casefold(), (None, {}))
+        _, item = by_name.get(mod_filename(name).casefold(), (None, {}))
         if not item.get("version_id") or HASH.fullmatch(str(item.get("sha512", ""))):
             candidates.append(name)
     groups, remove, snapshots = defaultdict(list), set(), {}
@@ -122,7 +118,7 @@ def recognize_local_mods(profile, api, *, filename=None, progress=None):
         except OSError:
             report["unrecognized"] += int(filename is None or filename == name)
         else:
-            project, old = by_name.get(normalized(name).casefold(), (None, {}))
+            project, old = by_name.get(mod_filename(name).casefold(), (None, {}))
             if project and old.get("version_id") and str(old.get("sha512", "")).lower() == digest:
                 if name == filename:
                     report["linked"].append({"project": project, "file": name})
@@ -177,7 +173,7 @@ def recognize_local_mods(profile, api, *, filename=None, progress=None):
             continue
         name, digest, version = files[0]
         local = read_mod(directory / name)
-        if (current := updated.get(project)) and current.get("filename") != normalized(name):
+        if (current := updated.get(project)) and current.get("filename") != mod_filename(name):
             # A stale entry for a removed file is safe to replace only when not present on disk.
             if api.file_path(profile, current["filename"]).is_file():
                 report["duplicates"] += 1

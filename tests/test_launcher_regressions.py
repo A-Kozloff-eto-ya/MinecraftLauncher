@@ -35,6 +35,66 @@ class LauncherRegressions(unittest.TestCase):
         self.addCleanup(plan.close)
         return plan
 
+    def test_bad_profile_cannot_hide_healthy_builds(self):
+        broken = self.app.store.root / "broken"
+        broken.mkdir()
+        (broken / ".launcher-build.json").write_text(json.dumps({
+            "id": 123, "name": "Bad", "version": "1.21", "loader": "vanilla"}))
+        legacy = self.app.store.root / "1.20.1" / "fabric"
+        legacy.mkdir(parents=True)
+        (legacy / ".launcher-profile.json").write_text("null")
+        with self.assertLogs(level="WARNING"):
+            profiles = self.app.store.scan()
+        self.assertIn(self.profile.id, [p.id for p in profiles])
+        self.assertNotIn("Bad", [p.name for p in profiles])
+        self.assertTrue(any(p.directory == legacy for p in profiles))
+
+    def test_invalid_cached_versions_are_ignored_and_refresh_can_repair_neoforge(self):
+        core.write_json(self.game.catalog_file, [{"id": "1.21", "type": "release"}, None, {"type": "release"}])
+        core.write_json(self.game.loader_catalog_file, {"fabric": ["1.21"], "forge": None})
+        self.assertEqual(self.app._cmd_versions()["loaders"], {"fabric": ["1.21"]})
+        self.game.neoforge_file.write_text("{")
+        with patch("launcher_core.fetch_json", return_value={"versions": ["21.1.5"]}):
+            self.assertEqual(self.game.neoforge_versions(refresh=True), {"1.21.1": ["21.1.5"]})
+
+    def test_bad_game_metadata_does_not_block_world_list(self):
+        p = self.profile
+        world = p.directory / "saves" / "Test" / "level.dat"
+        world.parent.mkdir(parents=True)
+        world.write_bytes(level_data("Example"))
+        path = self.game.version_json(p.version)
+        path.parent.mkdir(parents=True)
+        for data in ("{", "null", '{"arguments":{"game":[{"rules":[null]}]}}'):
+            path.write_text(data)
+            result = self.app._cmd_worlds(p.id)
+            self.assertFalse(result["quick"])
+            self.assertEqual(len(result["worlds"]), 1)
+        with ZipFile(path.with_suffix(".jar"), "w") as archive:
+            archive.writestr("version.json", '{"world_version":null}')
+        self.assertIsNone(self.game.world_version(p))
+
+    def test_failed_settings_write_does_not_change_live_preferences(self):
+        self.app.updater.install_dir = self.root
+        before = json.loads(json.dumps(self.app.settings))
+        with patch("desktop.write_json", side_effect=OSError("disk full")):
+            for change in (lambda: self.app._cmd_settings("Another", "5120", reduce_motion=True),
+                           lambda: self.app._cmd_auto_update(False),
+                           lambda: self.app._cmd_build_java(self.profile.id, "")):
+                with self.assertRaises(OSError):
+                    change()
+                self.assertEqual(self.app.settings, before)
+
+    def test_failed_launch_keeps_pinned_loader_in_memory(self):
+        p = self.app.store.create(name="Unpinned", version="1.21", loader="fabric")
+        self.app._changes(p)
+        with (patch.object(self.game, "select_loader_version", return_value="0.16") as choose,
+              patch.object(self.game, "launch", side_effect=OSError("no Java"))):
+            with self.assertRaises(OSError):
+                self.app._cmd_play(p.id)
+            self.app._cmd_edit(p.id, "Edited")
+            self.assertEqual(self.app.profiles[p.id].loader_version, "0.16")
+            choose.assert_called_once()
+
     def test_import_detects_duplicate_id_missing_dependency_and_breaks(self):
         self.jar(self.profile.mods_dir / "base.jar", "library")
         files = [self.jar(self.root / "other.jar", "library", version="2.0"),
@@ -58,6 +118,46 @@ class LauncherRegressions(unittest.TestCase):
         with self.assertRaisesRegex(core.LauncherError, "Fabric"):
             plan.apply([True])
         self.assertFalse((self.profile.mods_dir / "new.jar").exists())
+
+    def test_import_rechecks_enabled_and_disabled_names_before_commit(self):
+        source = self.jar(self.root / "sample.jar", "sample")
+        for suffix, other in (("", ".disabled"), (".DISABLED", "")):
+            with self.subTest(suffix=suffix):
+                archive = self.root / "mods.zip"
+                with ZipFile(archive, "w") as bundle:
+                    bundle.write(source, "mods/sample.jar" + suffix)
+                plan = self.preview(archive)
+                self.assertEqual(plan.entries[0].relative.name, "sample.jar" + suffix.lower())
+                existing = self.jar(self.profile.mods_dir / ("sample.jar" + other), "different")
+                with self.assertRaisesRegex(core.LauncherError, "после проверки"):
+                    plan.apply([True])
+                self.assertEqual(list(self.profile.mods_dir.iterdir()), [existing])
+                existing.unlink()
+
+    def test_manually_disabled_mod_remains_visible_and_can_be_enabled(self):
+        p = self.profile
+        path = self.jar(p.mods_dir / "Local.JAR.DISABLED", "local")
+        rows = self.app._cmd_mods(p.id)
+        self.assertEqual([(m["file"], m["enabled"]) for m in rows], [(path.name, False)])
+        self.app._cmd_toggle_mod(p.id, path.name)
+        self.assertEqual([x.name for x in p.mods_dir.iterdir()], ["Local.JAR"])
+        self.assertTrue(self.app._cmd_mods(p.id)[0]["enabled"])
+
+    def test_catalog_does_not_duplicate_a_mod_disabled_during_download(self):
+        p = self.profile
+        version = dict(project_id="other", name="Other", version_number="1", id="other1",
+                       loaders=["fabric"], game_versions=[p.version], version_type="release",
+                       date_published="2026-01-01", files=[dict(filename="other.jar", primary=True)])
+        def download(_, dest):
+            self.jar(dest, "other")
+            self.jar(p.mods_dir / "other.jar.disabled", "other")
+        with (patch.object(self.app.api, "project_versions", return_value=[version]),
+              patch.object(self.app.api, "download", side_effect=download)):
+            plan = self.app._cmd_install(p.id, "other", "Other")
+            with self.assertRaisesRegex(core.LauncherError, "уже есть"):
+                self.app._cmd_commit(plan["token"])
+        self.assertEqual(list(p.mods_dir.iterdir()), [p.mods_dir / "other.jar.disabled"])
+        self.assertFalse(p.mods_receipt.exists())
 
     def test_catalog_install_checks_both_exclusion_directions_before_download(self):
         p = self.profile

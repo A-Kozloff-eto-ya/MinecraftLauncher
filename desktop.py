@@ -76,7 +76,8 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
         self.physical_memory = memory_mib()
         if not isinstance(self.settings.get("nickname"), str):
             self.settings["nickname"] = "Player"
-        if not str(self.settings.get("memory", "")).isascii() or not str(self.settings.get("memory", "")).isdigit():
+        memory = str(self.settings.get("memory", ""))
+        if not (memory.isascii() and memory.isdigit() and len(memory) <= 5 and 1024 <= int(memory) <= 32768):
             self.settings["memory"] = str(recommended_memory(self.physical_memory))
         if not isinstance(self.settings.get("java_path"), str):
             self.settings["java_path"] = ""
@@ -114,6 +115,7 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
         self.search_lock = threading.Lock()
         self.library_lock = threading.Lock()
         self.mod_caches = {}
+        self.pack_projects = {}
         self.pending = None
         self.pending_lock = threading.Lock()
         self.mod_update_scan = None
@@ -144,8 +146,9 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
             raise LauncherError("Сборка не найдена.")
         return profile
 
-    def _save(self):
-        write_json(self.settings_path, self.settings)
+    def _save(self, **changes):
+        write_json(self.settings_path, self.settings | changes)
+        self.settings.update(changes)
 
     def _status(self, message):
         checkpoint()
@@ -353,14 +356,7 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
             profile = profiles[i]
             views[i]["lastPlayed"] = self.stats.get(profile.id, {}).get("date")
             if profile.loader != "vanilla":
-                try:
-                    with os.scandir(profile.mods_dir) as files:
-                        views[i]["modCount"] = sum(1 for item in files if item.name.lower().endswith(".jar")
-                                                   and item.is_file(follow_symlinks=False))
-                except FileNotFoundError:
-                    views[i]["modCount"] = 0
-                except OSError:
-                    pass
+                views[i]["modCount"] = self._active_mod_count(profile)
         return {"profiles": views, "face": self._profile_face(),
             "nickname": self.settings["nickname"], "memory": self.settings["memory"],
             "java": self.settings["java_path"], "selected": self.settings.get("selected_build"),
@@ -438,8 +434,7 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
     def _cmd_auto_update(self, enabled):
         if self.updater.install_dir is None:
             raise LauncherError("Автообновление доступно только после установки лаунчера.")
-        self.settings["auto_update"] = bool(enabled)
-        self._save()
+        self._job("Сохраняю настройки…", lambda: self._save(auto_update=bool(enabled)), allow_running=True)
         return self.settings["auto_update"]
 
     def _cmd_update_install(self):
@@ -483,10 +478,10 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
             ram = int(memory)
             self.game.validate_launch_settings(nickname.strip(), ram)
             self.game.custom_java(java)
-            self.settings.update(nickname=nickname.strip(), memory=str(ram), java_path=java)
+            changes = dict(nickname=nickname.strip(), memory=str(ram), java_path=java)
             if reduce_motion is not None:
-                self.settings["reduce_motion"] = bool(reduce_motion)
-            self._save()
+                changes["reduce_motion"] = bool(reduce_motion)
+            self._save(**changes)
         return self._job("Сохраняю настройки…", save)
 
     def _cmd_export_preferences(self, path, overwrite=False):
@@ -605,7 +600,9 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
             return profile
         version = self.game.select_loader_version(profile.version, profile.loader)
         checkpoint()
-        return self.store.save(replace(profile, loader_version=version))
+        pinned = self.store.save(replace(profile, loader_version=version))
+        self.profiles[profile.id] = pinned
+        return pinned
 
     def _cmd_repair(self, identifier):
         def repair():

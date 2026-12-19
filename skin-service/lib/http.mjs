@@ -4,7 +4,9 @@ import { ProfileConflict } from "./storage.mjs";
 
 const noCache = { "Cache-Control": "no-store" };
 const profileCache = { "Cache-Control": "no-store, max-age=0" };
-const failure = (status, error) => Response.json({ error }, { status, headers: noCache });
+const failure = (status, error, head = false) => head
+  ? new Response(null, { status, headers: { ...noCache, "Content-Type": "application/json" } })
+  : Response.json({ error }, { status, headers: noCache });
 const nicknamePattern = /^[A-Za-z0-9_]{3,16}$/;
 const maxRequestBytes = Math.ceil(MAX_IMAGE_BYTES / 3) * 8 + 512;
 
@@ -81,7 +83,7 @@ async function download(request, storage, profileName, textureId) {
   const head = request.method === "HEAD";
   if (textureId && /^[a-f0-9]{64}$/.test(textureId)) {
     const result = await storage.readTexture(textureId);
-    if (!result) return failure(404, "Текстура не найдена.");
+    if (!result) return failure(404, "Текстура не найдена.", head);
     if (head) await result.stream.cancel();
     return new Response(head ? null : result.stream, {
       headers: {
@@ -93,10 +95,10 @@ async function download(request, storage, profileName, textureId) {
     });
   }
   const nickname = /^([A-Za-z0-9_]{3,16})\.json$/.exec(profileName ?? "")?.[1];
-  if (!nickname) return failure(404, "Профиль не найден.");
+  if (!nickname) return failure(404, "Профиль не найден.", head);
   const result = await storage.readProfile(nickname);
   if (!result || Object.keys(result.record.profile.textures).length === 0) {
-    return failure(404, "Профиль не найден.");
+    return failure(404, "Профиль не найден.", head);
   }
   return head
     ? new Response(null, { headers: { ...profileCache, "Content-Type": "application/json" } })
@@ -128,12 +130,12 @@ export function createHandler(storage) {
       if (url.pathname === "/api/skins") {
         return await download(request, storage, url.searchParams.get("profile"), url.searchParams.get("texture"));
       }
-      return failure(404, "Страница не найдена.");
+      return failure(404, "Страница не найдена.", request.method === "HEAD");
     } catch (error) {
       if (error instanceof InputError) return failure(400, error.message);
       if (error instanceof ProfileConflict) return failure(409, error.message);
       console.error("Skin service error", error.name);
-      return failure(503, "Хранилище скинов сейчас недоступно.");
+      return failure(503, "Хранилище скинов сейчас недоступно.", request.method === "HEAD");
     }
   };
 }
