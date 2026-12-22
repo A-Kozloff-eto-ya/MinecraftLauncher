@@ -187,4 +187,5 @@ queryInput.addEventListener("input", () => {
   if (!queryInput.value && query) startSearch();
 });
 more.addEventListener("click", loadPage);
+
 startSearch();

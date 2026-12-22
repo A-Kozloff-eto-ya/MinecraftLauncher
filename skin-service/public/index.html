@@ -3,62 +3,91 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f5f5ec">
-    <title>Скины игроков · Minecraft Launcher</title>
-    <link rel="stylesheet" href="/gallery.css">
-    <script type="module" src="/gallery.js"></script>
+    <meta name="theme-color" content="#101714">
+    <meta name="description" content="Скачай Minecraft Launcher для Windows x64 в виде установщика или Portable ZIP. Собирай модпаки, выбирай скины и меняй оформление лаунчера.">
+    <title>Minecraft Launcher — скачать для Windows</title>
+    <link rel="canonical" href="https://minecraftlauncher-app.vercel.app/">
+    <link rel="icon" type="image/svg+xml" href="/launcher-mark.svg">
+    <link rel="preload" href="/Minecraft.otf" as="font" type="font/otf" crossorigin>
+    <link rel="preload" href="/launcher-valley.webp" as="image">
+    <link rel="stylesheet" href="/site.css">
+    <script type="module" src="/home.js"></script>
   </head>
   <body>
     <header class="masthead">
-      <a class="brand wrap" href="/"><span class="brand-icon" aria-hidden="true"></span>Minecraft Launcher</a>
-    </header>
-    <main class="wrap">
-      <section class="hero" aria-labelledby="page-title">
-        <div class="hero-copy">
-          <h1 id="page-title">Скины игроков</h1>
-          <p>Посмотри скины и плащи, опубликованные через лаунчер.</p>
-        </div>
-        <div class="hero-art" aria-hidden="true"><div class="shirt"><div class="shirt-neck"></div><div class="shirt-pocket"></div></div></div>
-      </section>
-
-      <section class="catalog" aria-labelledby="catalog-title">
-        <div class="catalog-bar">
-          <h2 id="catalog-title">Каталог</h2>
-          <form id="search" role="search">
-            <label class="sr-only" for="query">Начало игрового ника</label>
-            <input id="query" name="q" type="search" maxlength="16" placeholder="Начало игрового ника" autocomplete="off" spellcheck="false">
-            <button type="submit">Найти</button>
-          </form>
-        </div>
-        <noscript><p class="notice">Включи JavaScript, чтобы открыть каталог.</p></noscript>
-        <ul class="gallery" id="gallery"></ul>
-        <p class="notice" id="status" role="status" hidden></p>
-        <button class="more" id="more" type="button" hidden>Показать ещё</button>
-      </section>
-
-      <footer>Добавить свой скин можно на вкладке «Персонаж» в лаунчере.</footer>
-    </main>
-
-    <template id="player-card">
-      <li class="card">
-        <button type="button" class="player">
-          <span class="stage"></span>
-          <span class="player-meta">
-            <span class="player-name"></span>
-            <span class="player-kind"></span>
-          </span>
-          <span class="arrow" aria-hidden="true">↗</span>
-        </button>
-      </li>
-    </template>
-
-    <dialog id="details" aria-labelledby="player-title">
-      <div class="details-header">
-        <h2 id="player-title"></h2>
-        <form method="dialog"><button class="close" type="submit" aria-label="Закрыть" autofocus>×</button></form>
+      <div class="wrap masthead-inner">
+        <a class="brand" href="/"><img src="/launcher-mark.svg" alt="" width="40" height="40">Minecraft Launcher</a>
+        <nav class="head-links" aria-label="Разделы сайта">
+          <a href="/" aria-current="page">Главная</a>
+          <a href="/#features">Возможности</a>
+          <a class="mobile-link" href="/skins">Скины</a>
+          <a class="github" href="https://github.com/A-Kozloff-eto-ya/MinecraftLauncher">GitHub <span aria-hidden="true">↗</span></a>
+        </nav>
       </div>
-      <div class="details-views" id="views"></div>
-      <div class="downloads" id="downloads"></div>
-    </dialog>
+    </header>
+    <main>
+      <section class="hero" aria-labelledby="name">
+        <div class="wrap">
+          <a class="version" href="https://github.com/A-Kozloff-eto-ya/MinecraftLauncher/releases/latest">Версия 1.5.15 <span>Что нового ↗</span></a>
+          <h1 id="name">Minecraft <span>Launcher</span></h1>
+          <p>Собирай модпаки, устанавливай шейдеры и меняй скины в одном лаунчере для Minecraft Java Edition.</p>
+          <div class="actions">
+            <a class="download" href="https://github.com/A-Kozloff-eto-ya/MinecraftLauncher/releases/latest/download/MinecraftLauncher-Setup.exe">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1 4.5 10 3v8H1zm11-1.8L23 1v10H12zM1 13h9v8l-9-1.5zm11 0h11v10l-11-1.7z"/></svg>
+              Скачать для Windows
+            </a>
+            <a class="download secondary" href="https://github.com/A-Kozloff-eto-ya/MinecraftLauncher/releases/latest/download/MinecraftLauncher-Portable.zip">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v13m-6-6 6 6 6-6M3 15v6h18v-6"/></svg>
+              Portable ZIP
+            </a>
+          </div>
+          <div class="platform">Windows x64 <span>·</span> <a href="#versions">Какую версию выбрать?</a></div>
+        </div>
+      </section>
+      <section class="wrap showcase" id="features" aria-label="Возможности лаунчера">
+        <div class="features" role="group" aria-label="Выбери раздел на скриншоте">
+          <button type="button" data-screen="builds" aria-pressed="true">
+            <i aria-hidden="true"></i><span><strong>Свои сборки</strong>Создавай отдельные сборки с разными модами, мирами и версиями Java.</span>
+          </button>
+          <button type="button" data-screen="catalog" aria-pressed="false">
+            <i aria-hidden="true"></i><span><strong>Каталог модов</strong>Устанавливай моды и шейдеры из Modrinth прямо в выбранную сборку.</span>
+          </button>
+          <button type="button" data-screen="character" aria-pressed="false">
+            <i aria-hidden="true"></i><span><strong>Скины и плащи</strong>Примеряй образы в 3D и публикуй их под своим игровым ником.</span>
+          </button>
+        </div>
+        <div class="preview-bar">
+          <h2 id="screen-title">Темы лаунчера</h2>
+          <div class="themes" role="group" aria-label="Тема на скриншоте">
+            <button type="button" data-theme="default" aria-pressed="true">Стандартная</button>
+            <button type="button" data-theme="inventory" aria-pressed="false">Inventory</button>
+            <button type="button" data-theme="glass" aria-pressed="false">Dynamic Glass</button>
+            <button type="button" data-theme="inventory-glass" aria-pressed="false">Inventory Glass</button>
+          </div>
+          <a href="/skins" hidden>Открыть галерею скинов →</a>
+        </div>
+        <a class="preview" href="/screens/default.png" target="_blank" rel="noopener" title="Открыть в полном размере">
+          <img width="1264" height="800" loading="lazy" src="/screens/default.png" alt="Главная страница лаунчера · Стандартная тема">
+        </a>
+      </section>
+      <section class="wrap guide" id="versions">
+        <h2>Какую версию выбрать?</h2>
+        <div>
+          <h3>Установщик</h3>
+          <p>Для игры на своём ПК. Запусти EXE, пройди установку и открывай лаунчер из меню «Пуск». Сборки и настройки сохраняются в профиле Windows.</p>
+          <a href="https://github.com/A-Kozloff-eto-ya/MinecraftLauncher/releases/latest/download/MinecraftLauncher-Setup.exe">Скачать установщик ↓</a>
+        </div>
+        <div>
+          <h3>Portable ZIP</h3>
+          <p>Для переноса между компьютерами. Распакуй ZIP и запусти MinecraftLauncher.exe. Сборки, Java и настройки будут рядом с ним в папке data.</p>
+          <a href="https://github.com/A-Kozloff-eto-ya/MinecraftLauncher/releases/latest/download/MinecraftLauncher-Portable.zip">Скачать Portable ↓</a>
+        </div>
+        <p>Обе версии поддерживают автообновления. Нужны Windows x64 и <a href="https://developer.microsoft.com/microsoft-edge/webview2/">WebView2 Runtime</a>. Для первой загрузки игры понадобится интернет.</p>
+      </section>
+    </main>
+    <footer class="wrap site-footer">
+      <p>Независимый проект. Не связан с Mojang или Microsoft.</p>
+      <a href="https://github.com/A-Kozloff-eto-ya/MinecraftLauncher/releases">Все релизы на GitHub ↗</a>
+    </footer>
   </body>
 </html>

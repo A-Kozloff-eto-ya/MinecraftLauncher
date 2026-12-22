@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="42" height="312" viewBox="0 0 42 312" fill="#171c26" shape-rendering="crispEdges">
+  <!-- Twelve steps, with the first pose repeated at the end. -->
+  <defs>
+    <g id="glint">
+      <path opacity=".6" fill="#bdffff" d="M0 0h5L-9 14h-5Z"/>
+      <path fill="#fff" d="M1 0h2L-11 14h-2Z"/>
+      <path opacity=".8" fill="#fff" d="M6 0h1L-7 14h-1Z"/>
+    </g>
+    <g id="sword">
+      <path d="M10 0h4v4h-1v1h-1v1h-1v1h-1v1H9v1H8v1H7v1H3V7h1V6h1V5h1V4h1V3h1V2h1V1h1Z"/>
+      <path fill="#2098a2" d="M11 1h2v2h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v1H4V8h1V7h1V6h1V5h1V4h1V3h1V2h1Z"/>
+      <path fill="#36ece5" d="M11 1h2v1h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v1H5v1H4V8h1V7h1V6h1V5h1V4h1V3h1V2h1Z"/>
+      <path fill="#efffff" d="M11 1h1v1h-1v1h-1v1H9v1H8v1H7v1H6v1H5v1H4V8h1V7h1V6h1V5h1V4h1V3h1V2h1Z"/>
+      <path d="M1 5h2v1h1v1h1v1h1v1h1v1h1v1h1v2H6v-1H4v1H3v1H0v-3h1v-1h1V8H1Z"/>
+      <path fill="#ab602f" d="M3 9h1v1h1v1H2v-1h1Z"/>
+      <path fill="#e99d32" d="M2 6h1v1h1v1h1v1h1v1h1v1h1v1H6v-1H5v-1H4V9H3V8H2ZM1 11h2v2H1Z"/>
+      <path fill="#ffea8b" d="M2 6h1v1H2ZM3 7h1v1H3ZM4 8h1v1H4ZM5 9h1v1H5ZM6 10h1v1H6ZM7 11h1v1H7ZM1 11h1v1H1Z"/>
+    </g>
+    <clipPath id="sword-metal"><path d="M11 1h2v2h-1v1h-1v1h-1v1H9v1H8v1H7v1H6V8H5V7h1V6h1V5h1V4h1V3h1V2h1Z"/></clipPath>
+    <g id="sword-light">
+      <g transform="translate(0 14) scale(1 -1)"><use href="#glint"/></g>
+    </g>
+    <g id="shirt">
+      <path d="M3 1h3v1h2V1h3v1h2v1h1v5h-3v5H3V8H0V3h1V2h2Z"/>
+      <path fill="#15969d" d="M3 2h2v1h4V2h2v1h2v4h-3v5H4V7H1V3h2Z"/>
+      <path fill="#31e8e2" d="M3 2h2v1h1v1h2V3h1V2h2v1h1v3h-2V5H9v6H4V5H3v1H1V3h2Z"/>
+      <path fill="#a6fffa" d="M3 2h2v1H3ZM1 3h2v1H2v2H1ZM4 5h1v3H4ZM9 2h2v1H9Z"/>
+    </g>
+    <clipPath id="shirt-metal"><path d="M3 2h2v1h4V2h2v1h2v4h-3v5H4V7H1V3h2Z"/></clipPath>
+    <g id="shirt-light">
+      <use href="#glint"/>
+    </g>
+    <g id="compass-case">
+      <path d="M5 0h4v1h2v1h1v1h1v2h1v4h-1v2h-1v1h-1v1H9v1H5v-1H3v-1H2v-1H1V9H0V5h1V3h1V2h1V1h2Z"/>
+      <path fill="#899fb5" d="M5 1h4v1h2v1h1v2h1v4h-1v2h-1v1H9v1H5v-1H3v-1H2V9H1V5h1V3h1V2h2Z"/>
+      <path fill="#f3fcff" d="M5 1h4v1H5v1H3v2H2v3H1V5h1V3h1V2h2Z"/>
+      <path fill="#60768e" d="M11 3h1v2h1v4h-1v2h-1v1H9v1H5v-1H3v-1h6v-1h1V9h1Z"/>
+      <path d="M5 2h4v1h2v2h1v4h-1v2H9v1H5v-1H3V9H2V5h1V3h2Z"/>
+      <path fill="#354159" d="M5 3h4v1h1v1h1v4h-1v1H9v1H5v-1H4V9H3V5h1V4h1Z"/>
+    </g>
+    <g id="compass-needle">
+      <path fill="#f54236" d="M9 4h1v2H9v1H7V5h2Z"/>
+      <path fill="#ff9072" d="M9 4h1v1H9ZM7 5h2v1H7Z"/>
+      <path fill="#effaff" d="M4 10V8h1V7h2v2H5v1Z"/>
+      <path fill="#a8c6df" d="M5 8h2v1H5Z"/>
+    </g>
+    <g id="sword-small">
+      <path d="M7 0h3v3H9v1H8v1H7v1H6v1h1v2H4V8H3v1H2v1H0V8h1V7h1V6H1V3h2v1h1V3h1V2h1V1h1Z"/>
+      <path fill="#2ae7e2" d="M7 1h2v2H8v1H7v1H6v1H4V4h1V3h1V2h1Z"/>
+      <path fill="#dcffff" d="M7 1h1v1H7ZM6 2h1v1H6ZM5 3h1v1H5ZM4 4h1v1H4Z"/>
+      <path fill="#ffc354" d="M2 4h1v1H2ZM2 5h1v1H2ZM3 6h1v1H3ZM4 7h2v1H4ZM1 8h1v1H1Z"/>
+      <path fill="#c47b3d" d="M2 7h1v1H2Z"/>
+    </g>
+    <clipPath id="sword-small-metal"><path d="M7 1h2v2H8v1H7v1H6v1H4V4h1V3h1V2h1Z"/></clipPath>
+    <g id="sword-small-light">
+      <g transform="translate(0 10) scale(1 -1)"><use href="#glint"/></g>
+    </g>
+    <g id="shirt-small">
+      <path d="M2 0h2v1h2V0h2v1h2v5H8v4H2V6H0V1h2Z"/>
+      <path fill="#15969d" d="M2 1h2v1h2V1h2v1h1v3H7v4H3V5H1V2h1Z"/>
+      <path fill="#38ece4" d="M2 1h2v2h2V1h2v3H6v4H3V4H1V2h1Z"/>
+      <path fill="#c1fffb" d="M1 2h1v2H1ZM3 1h1v1H3Z"/>
+    </g>
+    <clipPath id="shirt-small-metal"><path d="M2 1h2v1h2V1h2v1h1v3H7v4H3V5H1V2h1Z"/></clipPath>
+    <g id="shirt-small-light">
+      <use href="#glint"/>
+    </g>
+    <g id="compass-small-case">
+      <path d="M3 0h4v1h2v2h1v4H9v2H7v1H3V9H1V7H0V3h1V1h2Z"/>
+      <path fill="#91a8ba" d="M3 1h4v1h1v1h1v4H8v1H7v1H3V8H2V7H1V3h1V2h1Z"/>
+      <path fill="#edfbff" d="M3 1h4v1H3v1H2v3H1V3h1V2h1Z"/>
+      <path fill="#283348" d="M3 2h4v1h1v4H7v1H3V7H2V3h1Z"/>
+    </g>
+    <g id="compass-small-needle">
+      <path fill="#ff5849" d="M6 3h1v2H5V4h1Z"/>
+      <path fill="#f1fbff" d="M3 7V5h2v1H4v1Z"/>
+    </g>
+  </defs>
+  <g id="sword-frames" transform="translate(0 0)">
+    <g transform="translate(0 0)"><use href="#sword"/></g>
+    <g transform="translate(0 24)"><use href="#sword"/><g clip-path="url(#sword-metal)"><use href="#sword-light" x="5"/></g></g>
+    <g transform="translate(0 48)"><use href="#sword"/><g clip-path="url(#sword-metal)"><use href="#sword-light" x="7"/></g></g>
+    <g transform="translate(0 72)"><use href="#sword"/><g clip-path="url(#sword-metal)"><use href="#sword-light" x="9"/></g></g>
+    <g transform="translate(0 96)"><use href="#sword"/><g clip-path="url(#sword-metal)"><use href="#sword-light" x="11"/></g></g>
+    <g transform="translate(0 120)"><use href="#sword"/><g clip-path="url(#sword-metal)"><use href="#sword-light" x="13"/></g></g>
+    <g transform="translate(0 144)"><use href="#sword"/><g clip-path="url(#sword-metal)"><use href="#sword-light" x="15"/></g></g>
+    <g transform="translate(0 168)"><use href="#sword"/><g clip-path="url(#sword-metal)"><use href="#sword-light" x="17"/></g></g>
+    <g transform="translate(0 192)"><use href="#sword"/><g clip-path="url(#sword-metal)"><use href="#sword-light" x="19"/></g></g>
+    <g transform="translate(0 216)"><use href="#sword"/><g clip-path="url(#sword-metal)"><use href="#sword-light" x="21"/></g></g>
+    <g transform="translate(0 240)"><use href="#sword"/><g clip-path="url(#sword-metal)"><use href="#sword-light" x="23"/></g></g>
+    <g transform="translate(0 264)"><use href="#sword"/></g>
+    <g transform="translate(0 288)"><use href="#sword"/></g>
+  </g>
+  <g id="shirt-frames" transform="translate(28 0)">
+    <g transform="translate(0 0)"><use href="#shirt"/></g>
+    <g transform="translate(0 24)"><use href="#shirt"/><g clip-path="url(#shirt-metal)"><use href="#shirt-light" x="-3"/></g></g>
+    <g transform="translate(0 48)"><use href="#shirt"/><g clip-path="url(#shirt-metal)"><use href="#shirt-light"/></g></g>
+    <g transform="translate(0 72)"><use href="#shirt"/><g clip-path="url(#shirt-metal)"><use href="#shirt-light" x="3"/></g></g>
+    <g transform="translate(0 96)"><use href="#shirt"/><g clip-path="url(#shirt-metal)"><use href="#shirt-light" x="6"/></g></g>
+    <g transform="translate(0 120)"><use href="#shirt"/><g clip-path="url(#shirt-metal)"><use href="#shirt-light" x="8"/></g></g>
+    <g transform="translate(0 144)"><use href="#shirt"/><g clip-path="url(#shirt-metal)"><use href="#shirt-light" x="11"/></g></g>
+    <g transform="translate(0 168)"><use href="#shirt"/><g clip-path="url(#shirt-metal)"><use href="#shirt-light" x="14"/></g></g>
+    <g transform="translate(0 192)"><use href="#shirt"/><g clip-path="url(#shirt-metal)"><use href="#shirt-light" x="17"/></g></g>
+    <g transform="translate(0 216)"><use href="#shirt"/><g clip-path="url(#shirt-metal)"><use href="#shirt-light" x="20"/></g></g>
+    <g transform="translate(0 240)"><use href="#shirt"/><g clip-path="url(#shirt-metal)"><use href="#shirt-light" x="23"/></g></g>
+    <g transform="translate(0 264)"><use href="#shirt"/></g>
+    <g transform="translate(0 288)"><use href="#shirt"/></g>
+  </g>
+  <g id="compass-frames" transform="translate(14 0)">
+    <g transform="translate(0 0)"><use href="#compass-case"/><use href="#compass-needle"/><path fill="#ffe38b" d="M6 6h2v2H6Z"/></g>
+    <g transform="translate(0 24)"><use href="#compass-case"/><use href="#compass-needle" transform="rotate(12 7 7)"/><path fill="#ffe38b" d="M6 6h2v2H6Z"/></g>
+    <g transform="translate(0 48)"><use href="#compass-case"/><use href="#compass-needle" transform="rotate(39 7 7)"/><path fill="#ffe38b" d="M6 6h2v2H6Z"/></g>
+    <g transform="translate(0 72)"><use href="#compass-case"/><use href="#compass-needle" transform="rotate(68 7 7)"/><path fill="#ffe38b" d="M6 6h2v2H6Z"/></g>
+    <g transform="translate(0 96)"><use href="#compass-case"/><use href="#compass-needle" transform="rotate(82 7 7)"/><path fill="#ffe38b" d="M6 6h2v2H6Z"/></g>
+    <g transform="translate(0 120)"><use href="#compass-case"/><use href="#compass-needle" transform="rotate(60 7 7)"/><path fill="#ffe38b" d="M6 6h2v2H6Z"/></g>
+    <g transform="translate(0 144)"><use href="#compass-case"/><use href="#compass-needle" transform="rotate(30 7 7)"/><path fill="#ffe38b" d="M6 6h2v2H6Z"/></g>
+    <g transform="translate(0 168)"><use href="#compass-case"/><use href="#compass-needle" transform="rotate(-5 7 7)"/><path fill="#ffe38b" d="M6 6h2v2H6Z"/></g>
+    <g transform="translate(0 192)"><use href="#compass-case"/><use href="#compass-needle" transform="rotate(-25 7 7)"/><path fill="#ffe38b" d="M6 6h2v2H6Z"/></g>
+    <g transform="translate(0 216)"><use href="#compass-case"/><use href="#compass-needle" transform="rotate(-14 7 7)"/><path fill="#ffe38b" d="M6 6h2v2H6Z"/></g>
+    <g transform="translate(0 240)"><use href="#compass-case"/><use href="#compass-needle" transform="rotate(5 7 7)"/><path fill="#ffe38b" d="M6 6h2v2H6Z"/></g>
+    <g transform="translate(0 264)"><use href="#compass-case"/><use href="#compass-needle"/><path fill="#ffe38b" d="M6 6h2v2H6Z"/></g>
+    <g transform="translate(0 288)"><use href="#compass-case"/><use href="#compass-needle"/><path fill="#ffe38b" d="M6 6h2v2H6Z"/></g>
+  </g>
+  <g id="sword-small-frames" transform="translate(0 14)">
+    <g transform="translate(0 0)"><use href="#sword-small"/></g>
+    <g transform="translate(0 24)"><use href="#sword-small"/><g clip-path="url(#sword-small-metal)"><use href="#sword-small-light" x="3"/></g></g>
+    <g transform="translate(0 48)"><use href="#sword-small"/><g clip-path="url(#sword-small-metal)"><use href="#sword-small-light" x="5"/></g></g>
+    <g transform="translate(0 72)"><use href="#sword-small"/><g clip-path="url(#sword-small-metal)"><use href="#sword-small-light" x="6"/></g></g>
+    <g transform="translate(0 96)"><use href="#sword-small"/><g clip-path="url(#sword-small-metal)"><use href="#sword-small-light" x="8"/></g></g>
+    <g transform="translate(0 120)"><use href="#sword-small"/><g clip-path="url(#sword-small-metal)"><use href="#sword-small-light" x="9"/></g></g>
+    <g transform="translate(0 144)"><use href="#sword-small"/><g clip-path="url(#sword-small-metal)"><use href="#sword-small-light" x="10"/></g></g>
+    <g transform="translate(0 168)"><use href="#sword-small"/><g clip-path="url(#sword-small-metal)"><use href="#sword-small-light" x="12"/></g></g>
+    <g transform="translate(0 192)"><use href="#sword-small"/><g clip-path="url(#sword-small-metal)"><use href="#sword-small-light" x="13"/></g></g>
+    <g transform="translate(0 216)"><use href="#sword-small"/><g clip-path="url(#sword-small-metal)"><use href="#sword-small-light" x="15"/></g></g>
+    <g transform="translate(0 240)"><use href="#sword-small"/><g clip-path="url(#sword-small-metal)"><use href="#sword-small-light" x="17"/></g></g>
+    <g transform="translate(0 264)"><use href="#sword-small"/></g>
+    <g transform="translate(0 288)"><use href="#sword-small"/></g>
+  </g>
+  <g id="shirt-small-frames" transform="translate(20 14)">
+    <g transform="translate(0 0)"><use href="#shirt-small"/></g>
+    <g transform="translate(0 24)"><use href="#shirt-small"/><g clip-path="url(#shirt-small-metal)"><use href="#shirt-small-light" x="-3"/></g></g>
+    <g transform="translate(0 48)"><use href="#shirt-small"/><g clip-path="url(#shirt-small-metal)"><use href="#shirt-small-light" x="-1"/></g></g>
+    <g transform="translate(0 72)"><use href="#shirt-small"/><g clip-path="url(#shirt-small-metal)"><use href="#shirt-small-light" x="1"/></g></g>
+    <g transform="translate(0 96)"><use href="#shirt-small"/><g clip-path="url(#shirt-small-metal)"><use href="#shirt-small-light" x="3"/></g></g>
+    <g transform="translate(0 120)"><use href="#shirt-small"/><g clip-path="url(#shirt-small-metal)"><use href="#shirt-small-light" x="5"/></g></g>
+    <g transform="translate(0 144)"><use href="#shirt-small"/><g clip-path="url(#shirt-small-metal)"><use href="#shirt-small-light" x="7"/></g></g>
+    <g transform="translate(0 168)"><use href="#shirt-small"/><g clip-path="url(#shirt-small-metal)"><use href="#shirt-small-light" x="9"/></g></g>
+    <g transform="translate(0 192)"><use href="#shirt-small"/><g clip-path="url(#shirt-small-metal)"><use href="#shirt-small-light" x="11"/></g></g>
+    <g transform="translate(0 216)"><use href="#shirt-small"/><g clip-path="url(#shirt-small-metal)"><use href="#shirt-small-light" x="13"/></g></g>
+    <g transform="translate(0 240)"><use href="#shirt-small"/><g clip-path="url(#shirt-small-metal)"><use href="#shirt-small-light" x="15"/></g></g>
+    <g transform="translate(0 264)"><use href="#shirt-small"/></g>
+    <g transform="translate(0 288)"><use href="#shirt-small"/></g>
+  </g>
+  <g id="compass-small-frames" transform="translate(10 14)">
+    <g transform="translate(0 0)"><use href="#compass-small-case"/><use href="#compass-small-needle"/></g>
+    <g transform="translate(0 24)"><use href="#compass-small-case"/><use href="#compass-small-needle" transform="rotate(12 5 5)"/></g>
+    <g transform="translate(0 48)"><use href="#compass-small-case"/><use href="#compass-small-needle" transform="rotate(39 5 5)"/></g>
+    <g transform="translate(0 72)"><use href="#compass-small-case"/><use href="#compass-small-needle" transform="rotate(68 5 5)"/></g>
+    <g transform="translate(0 96)"><use href="#compass-small-case"/><use href="#compass-small-needle" transform="rotate(82 5 5)"/></g>
+    <g transform="translate(0 120)"><use href="#compass-small-case"/><use href="#compass-small-needle" transform="rotate(60 5 5)"/></g>
+    <g transform="translate(0 144)"><use href="#compass-small-case"/><use href="#compass-small-needle" transform="rotate(30 5 5)"/></g>
+    <g transform="translate(0 168)"><use href="#compass-small-case"/><use href="#compass-small-needle" transform="rotate(-5 5 5)"/></g>
+    <g transform="translate(0 192)"><use href="#compass-small-case"/><use href="#compass-small-needle" transform="rotate(-25 5 5)"/></g>
+    <g transform="translate(0 216)"><use href="#compass-small-case"/><use href="#compass-small-needle" transform="rotate(-14 5 5)"/></g>
+    <g transform="translate(0 240)"><use href="#compass-small-case"/><use href="#compass-small-needle" transform="rotate(5 5 5)"/></g>
+    <g transform="translate(0 264)"><use href="#compass-small-case"/><use href="#compass-small-needle"/></g>
+    <g transform="translate(0 288)"><use href="#compass-small-case"/><use href="#compass-small-needle"/></g>
+  </g>
+</svg>

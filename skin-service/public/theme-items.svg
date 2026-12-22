@@ -1,0 +1,251 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="91" height="169" viewBox="0 0 91 169" shape-rendering="crispEdges">
+  <!-- Twelve steps, with the first pose repeated at the end. -->
+  <defs>
+    <g id="chest-top">
+      <path fill="#181a21" d="M1 0h11v1h-11ZM0 1h1v1h-1ZM12 1h1v1h-1ZM0 2h1v1h-1ZM12 2h1v1h-1ZM0 3h1v1h-1ZM12 3h1v1h-1ZM0 4h5v1h-5ZM8 4h5v1h-5ZM4 5h1v1h-1ZM8 5h1v1h-1ZM4 6h1v1h-1ZM8 6h1v1h-1ZM5 7h3v1h-3Z"/>
+      <path fill="#ffe887" d="M1 1h11v1h-11ZM1 2h1v1h-1ZM4 2h1v1h-1ZM9 2h1v1h-1ZM1 3h1v1h-1Z"/>
+      <path fill="#d99739" d="M2 2h2v1h-2ZM5 2h4v1h-4ZM10 2h2v1h-2ZM2 3h9v1h-9Z"/>
+      <path fill="#813e22" d="M11 3h1v1h-1Z"/>
+      <path fill="#eefaff" d="M5 4h2v1h-2Z"/>
+      <path fill="#8fa6b6" d="M7 4h1v1h-1ZM5 5h2v1h-2ZM5 6h2v1h-2Z"/>
+      <path fill="#455065" d="M7 5h1v1h-1ZM7 6h1v1h-1Z"/>
+    </g>
+    <g id="chest-base">
+      <path fill="#181a21" d="M0 5h1v1h-1ZM12 5h1v1h-1ZM0 6h1v1h-1ZM12 6h1v1h-1ZM0 7h1v1h-1ZM12 7h1v1h-1ZM0 8h1v1h-1ZM12 8h1v1h-1ZM0 9h1v1h-1ZM12 9h1v1h-1ZM0 10h1v1h-1ZM12 10h1v1h-1ZM0 11h13v1h-13Z"/>
+      <path fill="#ffe887" d="M1 7h1v1h-1ZM1 8h1v1h-1Z"/>
+      <path fill="#d99739" d="M1 6h3v1h-3ZM9 6h2v1h-2ZM2 7h3v1h-3ZM8 7h3v1h-3ZM2 8h9v1h-9ZM1 9h2v1h-2ZM5 9h4v1h-4ZM10 9h1v1h-1ZM1 10h1v1h-1ZM10 10h1v1h-1Z"/>
+      <path fill="#813e22" d="M11 6h1v1h-1ZM11 7h1v1h-1ZM11 8h1v1h-1ZM3 9h2v1h-2ZM9 9h1v1h-1ZM11 9h1v1h-1ZM2 10h8v1h-8ZM11 10h1v1h-1Z"/>
+      <path fill="#455065" d="M1 5h3v1h-3ZM9 5h3v1h-3Z"/>
+    </g>
+    <g id="inside">
+      <path fill="#181a21" d="M0 1h13v5H0Z"/>
+      <path fill="#4d2421" d="M1 2h11v3H1Z"/>
+      <path fill="#a05029" d="M1 4h11v1H1Z"/>
+      <path fill="#455065" d="M4 5h5v1H4Z"/>
+      <path fill="#d99739" d="M4 6h5v1H4ZM5 7h3v1H5Z"/>
+    </g>
+    <g id="treasure">
+      <path fill="#f79419" d="M1 3h11v2H1Z"/>
+      <path fill="#ffe887" d="M2 3h3v1h3V3h3v2H2Z"/>
+      <path fill="#fff" d="M3 3h1v1H3ZM8 4h2v1H8Z"/>
+    </g>
+    <g id="opening">
+      <path fill="#181a21" d="M1 0h11v1h1v3H8v2H5V4H0V1h1Z"/>
+      <path fill="#d99739" d="M1 1h11v2H1Z"/>
+      <path fill="#ffe887" d="M1 1h11v1H1Z"/>
+      <path fill="#8fa6b6" d="M5 3h3v2H5Z"/>
+      <path fill="#fff" d="M5 3h2v1H5Z"/>
+    </g>
+    <g id="open">
+      <path fill="#181a21" d="M1 0h11v1h1v2H0V1h1Z"/>
+      <path fill="#ffe887" d="M1 1h11v1H1Z"/>
+      <path fill="#8fa6b6" d="M5 2h3v1H5Z"/>
+      <path fill="#fff" d="M5 2h2v1H5Z"/>
+    </g>
+    <clipPath id="chest-bounds"><rect width="13" height="13"/></clipPath>
+    <g id="bin">
+      <path fill="#191c2a" d="M2 4h9v7h-1v2H3v-2H2Z"/>
+      <path fill="#647088" d="M3 5h7v6H9v1H4v-1H3Z"/>
+      <path fill="#a5b6cc" d="M3 6h6v5H3Z"/>
+      <path fill="#414964" d="M5 6h1v5H5ZM7 6h1v5H7Z"/>
+      <path fill="#eefaff" d="M3 6h1v4H3Z"/>
+    </g>
+    <g id="lid">
+      <path fill="#191c2a" d="M4 0h5v2h3v3H1V2h3Z"/>
+      <path fill="#a5b6cc" d="M2 3h9v1H2ZM5 1h3v1H5Z"/>
+      <path fill="#eefaff" d="M2 3h6v1H2Z"/>
+    </g>
+    <g id="lid-tilted">
+      <path fill="#191c2a" d="M4 0h5v2h3v3H8V4H1V1h3Z"/>
+      <path fill="#a5b6cc" d="M2 2h5v1H2ZM7 3h4v1H7ZM5 1h3v1H5Z"/>
+      <path fill="#eefaff" d="M2 2h4v1H2ZM7 3h1v1H7Z"/>
+    </g>
+    <g id="lid-up">
+      <path fill="#191c2a" d="M4 0h5v2h3v3H9V4H5V3H1V0Z"/>
+      <path fill="#a5b6cc" d="M2 1h3v1H2ZM5 2h4v1H5ZM9 3h2v1H9ZM6 1h2v1H6Z"/>
+      <path fill="#eefaff" d="M2 1h3v1H2ZM5 2h2v1H5Z"/>
+    </g>
+    <g id="clock">
+      <path fill="#181a21" d="M4 0h5v1h-5ZM2 1h2v1h-2ZM9 1h2v1h-2ZM1 2h1v1h-1ZM11 2h1v1h-1ZM1 3h1v1h-1ZM3 3h2v1h-2ZM8 3h2v1h-2ZM11 3h1v1h-1ZM0 4h1v1h-1ZM2 4h1v1h-1ZM9 4h2v1h-2ZM12 4h1v1h-1ZM0 5h1v1h-1ZM2 5h1v1h-1ZM10 5h1v1h-1ZM12 5h1v1h-1ZM0 6h1v1h-1ZM2 6h1v1h-1ZM10 6h1v1h-1ZM12 6h1v1h-1ZM0 7h1v1h-1ZM2 7h1v1h-1ZM10 7h1v1h-1ZM12 7h1v1h-1ZM0 8h1v1h-1ZM2 8h1v1h-1ZM10 8h1v1h-1ZM12 8h1v1h-1ZM1 9h1v1h-1ZM3 9h2v1h-2ZM7 9h3v1h-3ZM11 9h1v1h-1ZM1 10h1v1h-1ZM11 10h1v1h-1ZM2 11h2v1h-2ZM9 11h2v1h-2ZM4 12h5v1h-5Z"/>
+      <path fill="#ffe887" d="M4 1h5v1h-5ZM2 2h1v1h-1ZM10 2h1v1h-1ZM2 3h1v1h-1ZM1 4h1v1h-1ZM1 5h1v1h-1ZM1 6h1v1h-1ZM1 7h1v1h-1ZM11 7h1v1h-1ZM3 10h1v1h-1ZM9 10h1v1h-1Z"/>
+      <path fill="#d99739" d="M3 2h7v1h-7ZM10 3h1v1h-1ZM11 4h1v1h-1ZM11 5h1v1h-1ZM11 6h1v1h-1ZM1 8h1v1h-1ZM11 8h1v1h-1ZM2 9h1v1h-1ZM10 9h1v1h-1ZM2 10h1v1h-1ZM4 10h5v1h-5ZM10 10h1v1h-1ZM4 11h5v1h-5Z"/>
+      <path fill="#eefaff" d="M5 3h3v1h-3ZM3 4h1v1h-1ZM3 5h1v1h-1Z"/>
+      <path fill="#2ae7e2" d="M4 4h5v1h-5ZM4 5h6v1h-6ZM3 6h3v1h-3ZM7 6h3v1h-3Z"/>
+      <path fill="#fff" d="M6 6h1v1h-1Z"/>
+      <path fill="#813e22" d="M3 7h7v1h-7Z"/>
+      <path fill="#455065" d="M3 8h7v1h-7ZM5 9h2v1h-2Z"/>
+    </g>
+    <g id="night">
+      <path fill="#292458" d="M4 4h5v1h1v2H3V6h1Z"/>
+      <path fill="#6e60af" d="M3 6h7v1H3Z"/>
+      <path fill="#fffbd4" d="M5 4h1v1h1v1H5ZM8 4h1v1H8Z"/>
+    </g>
+    <g id="dusk">
+      <path fill="#ff9471" d="M4 4h5v1h1v2H3V6h1Z"/>
+      <path fill="#ffcd56" d="M3 6h7v1H3Z"/>
+    </g>
+    <g id="flower-top">
+      <path fill="#181a21" d="M3 0h2v1h-2ZM8 0h2v1h-2ZM2 1h1v1h-1ZM5 1h3v1h-3ZM10 1h1v1h-1ZM1 2h1v1h-1ZM11 2h1v1h-1ZM1 3h1v1h-1ZM11 3h1v1h-1ZM2 4h1v1h-1ZM10 4h1v1h-1ZM1 5h1v1h-1ZM11 5h1v1h-1ZM1 6h1v1h-1ZM11 6h1v1h-1ZM2 7h1v1h-1ZM10 7h1v1h-1ZM3 8h3v1h-3ZM7 8h3v1h-3Z"/>
+      <path fill="#ffacda" d="M3 1h2v1h-2ZM8 1h2v1h-2ZM2 2h1v1h-1ZM4 2h7v1h-7ZM2 3h3v1h-3ZM6 3h1v1h-1ZM8 3h3v1h-3ZM3 4h2v1h-2ZM7 4h3v1h-3ZM2 5h3v1h-3ZM7 5h4v1h-4ZM2 6h1v1h-1ZM4 6h2v1h-2ZM7 6h2v1h-2ZM10 6h1v1h-1ZM4 7h2v1h-2ZM7 7h2v1h-2Z"/>
+      <path fill="#fff" d="M3 2h1v1h-1ZM5 3h1v1h-1ZM7 3h1v1h-1ZM6 6h1v1h-1Z"/>
+      <path fill="#ffe887" d="M5 4h2v1h-2ZM5 5h2v1h-2Z"/>
+      <path fill="#b95488" d="M3 6h1v1h-1ZM9 6h1v1h-1ZM3 7h1v1h-1ZM6 7h1v1h-1ZM9 7h1v1h-1Z"/>
+    </g>
+    <g id="flower-base">
+      <path fill="#181a21" d="M2 9h2v1h-2ZM7 9h1v1h-1ZM9 9h2v1h-2ZM2 10h1v1h-1ZM5 10h1v1h-1ZM7 10h1v1h-1ZM10 10h1v1h-1ZM3 11h1v1h-1ZM9 11h1v1h-1ZM5 12h1v1h-1ZM7 12h1v1h-1Z"/>
+      <path fill="#368336" d="M6 8h1v1h-1ZM6 9h1v1h-1ZM6 10h1v1h-1ZM4 11h3v1h-3ZM8 11h1v1h-1ZM6 12h1v1h-1Z"/>
+      <path fill="#91ee65" d="M3 10h2v1h-2ZM8 10h2v1h-2ZM7 11h1v1h-1Z"/>
+    </g>
+    <g id="block">
+      <path fill="#181a21" d="M5 0h3v1h-3ZM3 1h2v1h-2ZM8 1h2v1h-2ZM1 2h2v1h-2ZM10 2h2v1h-2ZM0 3h1v1h-1ZM12 3h1v1h-1ZM0 4h1v1h-1ZM12 4h1v1h-1ZM0 5h1v1h-1ZM12 5h1v1h-1ZM0 6h1v1h-1ZM12 6h1v1h-1ZM0 7h1v1h-1ZM12 7h1v1h-1ZM0 8h1v1h-1ZM12 8h1v1h-1ZM0 9h1v1h-1ZM12 9h1v1h-1ZM1 10h2v1h-2ZM10 10h2v1h-2ZM3 11h2v1h-2ZM8 11h2v1h-2ZM5 12h3v1h-3Z"/>
+      <path fill="#91ee65" d="M5 1h3v1h-3ZM3 2h1v1h-1ZM5 2h5v1h-5ZM1 3h6v1h-6ZM8 3h3v1h-3ZM2 4h3v1h-3ZM6 4h3v1h-3ZM4 5h3v1h-3ZM5 6h1v1h-1Z"/>
+      <path fill="#368336" d="M4 2h1v1h-1ZM7 3h1v1h-1ZM11 3h1v1h-1ZM1 4h1v1h-1ZM5 4h1v1h-1ZM9 4h3v1h-3ZM2 5h2v1h-2ZM7 5h2v1h-2ZM10 5h1v1h-1ZM4 6h1v1h-1ZM6 6h1v1h-1ZM6 7h1v1h-1Z"/>
+      <path fill="#734d3c" d="M1 5h1v1h-1ZM9 5h1v1h-1ZM11 5h1v1h-1ZM3 6h1v1h-1ZM7 6h2v1h-2ZM11 6h1v1h-1ZM2 7h1v1h-1ZM5 7h1v1h-1ZM8 7h2v1h-2ZM11 7h1v1h-1ZM4 8h1v1h-1ZM6 8h1v1h-1ZM8 8h2v1h-2ZM2 9h1v1h-1ZM4 9h1v1h-1ZM6 9h1v1h-1ZM8 9h1v1h-1ZM10 9h1v1h-1ZM5 10h3v1h-3ZM6 11h1v1h-1Z"/>
+      <path fill="#cf8956" d="M1 6h2v1h-2ZM1 7h1v1h-1ZM3 7h2v1h-2ZM2 8h2v1h-2ZM5 8h1v1h-1ZM3 9h1v1h-1ZM5 9h1v1h-1ZM3 10h2v1h-2Z"/>
+      <path fill="#813e22" d="M9 6h2v1h-2ZM7 7h1v1h-1ZM10 7h1v1h-1ZM1 8h1v1h-1ZM7 8h1v1h-1ZM10 8h2v1h-2ZM1 9h1v1h-1ZM7 9h1v1h-1ZM9 9h1v1h-1ZM11 9h1v1h-1ZM8 10h2v1h-2ZM5 11h1v1h-1ZM7 11h1v1h-1Z"/>
+    </g>
+    <g id="shoot">
+      <path fill="#1b512c" d="M5 1h3v3H5Z"/>
+      <path fill="#b1ff69" d="M6 1h1v3H6Z"/>
+    </g>
+    <g id="leaves">
+      <path fill="#1b512c" d="M3 0h2v1h1v1H3ZM7 1h1V0h2v2H7Z"/>
+      <path fill="#8bea48" d="M3 0h2v1H3ZM8 0h2v1H8Z"/>
+      <path fill="#baff72" d="M4 1h2v1H4ZM7 1h2v1H7Z"/>
+    </g>
+    <!-- Eight teeth rotate one notch around a stationary axle. -->
+    <g id="gear-quadrant">
+      <path fill="#131b2b" d="M8 0h4v4H8ZM2 4l2-2h1l3 3-3 3-3-3Z"/>
+      <path fill="#c0d0e0" d="M9 1h2v4H9ZM3 4l1-1 3 3-1 1-3-2Z"/>
+    </g>
+    <g id="gear-ring">
+      <path fill="#131b2b" d="M7 3h6v1h2v1h1v2h1v6h-1v2h-1v1h-2v1H7v-1H5v-1H4v-2H3V7h1V5h1V4h2Z"/>
+      <use href="#gear-quadrant"/>
+      <use href="#gear-quadrant" transform="rotate(90 10 10)"/>
+      <use href="#gear-quadrant" transform="rotate(180 10 10)"/>
+      <use href="#gear-quadrant" transform="rotate(270 10 10)"/>
+      <path fill="#c0d0e0" d="M7 4h6v1h1v1h1v1h1v6h-1v1h-1v1h-1v1H7v-1H6v-1H5v-1H4V7h1V6h1V5h1Z"/>
+    </g>
+    <g id="gear-hub">
+      <path fill="#f3faff" d="M7 4h6v1H7ZM5 6h2v1H5ZM4 7h1v6H4Z"/>
+      <path fill="#647b99" d="M7 15h6v1H7ZM13 13h2v1h-1v1h-1ZM15 7h1v6h-1Z"/>
+      <path fill="#141d2a" d="M8 6h4v1h1v1h1v4h-1v1h-1v1H8v-1H7v-1H6V8h1V7h1Z"/>
+      <path fill="#465369" d="M8 7h4v1H9v1H8v3H7V8h1Z"/>
+    </g>
+    <g id="gem">
+      <path fill="#181a21" d="M3 0h7v1h-7ZM2 1h1v1h-1ZM10 1h1v1h-1ZM1 2h1v1h-1ZM11 2h1v1h-1ZM0 3h1v1h-1ZM12 3h1v1h-1ZM0 4h1v1h-1ZM12 4h1v1h-1ZM0 5h1v1h-1ZM12 5h1v1h-1ZM1 6h1v1h-1ZM11 6h1v1h-1ZM2 7h1v1h-1ZM10 7h1v1h-1ZM3 8h1v1h-1ZM9 8h1v1h-1ZM4 9h1v1h-1ZM8 9h1v1h-1ZM5 10h1v1h-1ZM7 10h1v1h-1ZM6 11h1v1h-1Z"/>
+      <path fill="#eefaff" d="M3 1h1v1h-1ZM8 1h1v1h-1ZM2 2h1v1h-1ZM9 2h1v1h-1ZM1 3h1v1h-1ZM10 3h1v1h-1ZM1 4h1v1h-1ZM1 5h1v1h-1ZM2 6h1v1h-1ZM3 7h1v1h-1ZM4 8h1v1h-1Z"/>
+      <path fill="#fff" d="M4 1h4v1h-4ZM3 2h1v1h-1ZM2 3h1v1h-1Z"/>
+      <path fill="#2ae7e2" d="M9 1h1v1h-1ZM4 2h5v1h-5ZM10 2h1v1h-1ZM3 3h4v1h-4ZM8 3h2v1h-2ZM11 3h1v1h-1ZM2 4h3v1h-3ZM9 4h3v1h-3ZM2 5h3v1h-3ZM7 5h1v1h-1ZM9 5h2v1h-2ZM3 6h3v1h-3ZM7 6h2v1h-2ZM4 7h4v1h-4ZM5 8h2v1h-2ZM5 9h1v1h-1Z"/>
+      <path fill="#138a95" d="M7 3h1v1h-1ZM5 4h4v1h-4ZM5 5h2v1h-2ZM8 5h1v1h-1ZM11 5h1v1h-1ZM6 6h1v1h-1ZM9 6h2v1h-2ZM8 7h2v1h-2ZM7 8h2v1h-2ZM6 9h2v1h-2ZM6 10h1v1h-1Z"/>
+    </g>
+    <g id="sparkle">
+      <path fill="#fff" d="M0 -2h1v2h2v1H1v2H0V1h-2V0h2Z"/>
+    </g>
+  </defs>
+  <g id="chest-frames" transform="translate(0 0)">
+    <g transform="translate(0 0)"><use href="#inside"/><use href="#chest-base"/><use href="#chest-top"/></g>
+    <g transform="translate(0 13)"><use href="#inside"/><use href="#chest-base"/><g clip-path="url(#chest-bounds)"><use href="#chest-top" x="-1"/></g></g>
+    <g transform="translate(0 26)"><use href="#inside"/><use href="#chest-base"/><g clip-path="url(#chest-bounds)"><use href="#chest-top" x="1"/></g></g>
+    <g transform="translate(0 39)"><use href="#inside"/><use href="#chest-base"/><g clip-path="url(#chest-bounds)"><use href="#chest-top" x="-1"/></g></g>
+    <g transform="translate(0 52)"><use href="#inside"/><use href="#chest-base"/><use href="#chest-top"/></g>
+    <g transform="translate(0 65)"><use href="#inside"/><use href="#chest-base"/><use href="#treasure"/><use href="#opening"/></g>
+    <g transform="translate(0 78)"><use href="#inside"/><use href="#chest-base"/><use href="#treasure"/><use href="#open"/></g>
+    <g transform="translate(0 91)"><use href="#inside"/><use href="#chest-base"/><use href="#treasure"/><use href="#open"/><path fill="#fff" d="M4 3h2v2H4Z"/></g>
+    <g transform="translate(0 104)"><use href="#inside"/><use href="#chest-base"/><use href="#treasure"/><use href="#open"/><path fill="#fff" d="M7 3h2v2H7Z"/></g>
+    <g transform="translate(0 117)"><use href="#inside"/><use href="#chest-base"/><use href="#treasure"/><use href="#open"/></g>
+    <g transform="translate(0 130)"><use href="#inside"/><use href="#chest-base"/><use href="#treasure"/><use href="#opening"/></g>
+    <g transform="translate(0 143)"><use href="#inside"/><use href="#chest-base"/><use href="#chest-top"/></g>
+    <g transform="translate(0 156)"><use href="#inside"/><use href="#chest-base"/><use href="#chest-top"/></g>
+  </g>
+  <g id="trash-frames" transform="translate(78 0)">
+    <g transform="translate(0 0)"><use href="#bin"/><use href="#lid"/></g>
+    <g transform="translate(0 13)"><use href="#bin"/><use href="#lid-tilted"/></g>
+    <g transform="translate(0 26)"><use href="#bin"/><use href="#lid-up" transform="translate(13 0) scale(-1 1)"/></g>
+    <g transform="translate(0 39)"><use href="#bin"/><use href="#lid-up"/></g>
+    <g transform="translate(0 52)"><use href="#bin"/><use href="#lid-tilted" transform="translate(13 0) scale(-1 1)"/></g>
+    <g transform="translate(0 65)"><use href="#bin"/><use href="#lid-tilted"/></g>
+    <g transform="translate(0 78)"><use href="#bin"/><use href="#lid"/></g>
+    <g transform="translate(0 91)"><use href="#bin"/><use href="#lid"/></g>
+    <g transform="translate(0 104)"><use href="#bin"/><use href="#lid-tilted" transform="translate(13 0) scale(-1 1)"/></g>
+    <g transform="translate(0 117)"><use href="#bin"/><use href="#lid-tilted"/></g>
+    <g transform="translate(0 130)"><use href="#bin"/><use href="#lid-tilted" transform="translate(13 0) scale(-1 1)"/></g>
+    <g transform="translate(0 143)"><use href="#bin"/><use href="#lid"/></g>
+    <g transform="translate(0 156)"><use href="#bin"/><use href="#lid"/></g>
+  </g>
+  <g id="clock-frames" transform="translate(65 0)">
+    <g transform="translate(0 0)"><use href="#clock"/></g>
+    <g transform="translate(0 13)"><use href="#clock"/><path fill="#2ae7e2" d="M6 6h1v1H6Z"/><path fill="#fff" d="M5 5h1v1h-1Z"/></g>
+    <g transform="translate(0 26)"><use href="#clock"/><path fill="#2ae7e2" d="M6 6h1v1H6Z"/><path fill="#fff" d="M6 4h1v1h-1Z"/></g>
+    <g transform="translate(0 39)"><use href="#clock"/><use href="#dusk"/><path fill="#fff" d="M7 5h1v1h-1Z"/></g>
+    <g transform="translate(0 52)"><use href="#clock"/><use href="#dusk"/><path fill="#fff" d="M8 6h1v1h-1Z"/></g>
+    <g transform="translate(0 65)"><use href="#clock"/><use href="#night"/></g>
+    <g transform="translate(0 78)"><use href="#clock"/><use href="#night"/></g>
+    <g transform="translate(0 91)"><use href="#clock"/><use href="#night"/></g>
+    <g transform="translate(0 104)"><use href="#clock"/><use href="#dusk"/><path fill="#fff" d="M4 6h1v1h-1Z"/></g>
+    <g transform="translate(0 117)"><use href="#clock"/><use href="#dusk"/><path fill="#fff" d="M5 5h1v1h-1Z"/></g>
+    <g transform="translate(0 130)"><use href="#clock"/><path fill="#2ae7e2" d="M6 6h1v1H6Z"/><path fill="#fff" d="M6 4h1v1h-1Z"/></g>
+    <g transform="translate(0 143)"><use href="#clock"/><path fill="#2ae7e2" d="M6 6h1v1H6Z"/><path fill="#fff" d="M7 5h1v1h-1Z"/></g>
+    <g transform="translate(0 156)"><use href="#clock"/></g>
+  </g>
+  <g id="flower-frames" transform="translate(52 0)">
+    <g transform="translate(0 0)"><use href="#flower-base"/><use href="#flower-top"/></g>
+    <g transform="translate(0 13)"><use href="#flower-base"/><use href="#flower-top"/></g>
+    <g transform="translate(0 26)"><use href="#flower-base"/><use href="#flower-top" x="1"/><path fill="#ffdded" d="M4 0h2v1h-2ZM9 0h2v1h-2ZM2 3h1v1h-1ZM12 3h1v1h-1Z"/><path fill="#ffe887" d="M6 4h3v2h-3Z"/></g>
+    <g transform="translate(0 39)"><use href="#flower-base"/><use href="#flower-top" x="1"/><path fill="#ffdded" d="M4 0h2v1h-2ZM9 0h2v1h-2ZM2 3h1v1h-1ZM12 3h1v1h-1Z"/><path fill="#fff" d="M6 4h3v2h-3Z"/><path fill="#ffe887" d="M3 2h1v1h-1Z"/></g>
+    <g transform="translate(0 52)"><use href="#flower-base"/><use href="#flower-top"/><path fill="#ffdded" d="M3 0h2v1h-2ZM8 0h2v1h-2ZM1 3h1v1h-1ZM11 3h1v1h-1Z"/><path fill="#ffe887" d="M5 4h3v2h-3Z"/><path fill="#ffe887" d="M2 1h1v1h-1Z"/></g>
+    <g transform="translate(0 65)"><use href="#flower-base"/><use href="#flower-top" x="-1"/><path fill="#ffdded" d="M2 0h2v1h-2ZM7 0h2v1h-2ZM0 3h1v1h-1ZM10 3h1v1h-1Z"/><path fill="#fff" d="M4 4h3v2h-3Z"/><path fill="#ffe887" d="M1 0h1v1h-1Z"/></g>
+    <g transform="translate(0 78)"><use href="#flower-base"/><use href="#flower-top" x="-1"/><path fill="#ffdded" d="M2 0h2v1h-2ZM7 0h2v1h-2ZM0 3h1v1h-1ZM10 3h1v1h-1Z"/><path fill="#ffe887" d="M4 4h3v2h-3Z"/></g>
+    <g transform="translate(0 91)"><use href="#flower-base"/><use href="#flower-top"/><path fill="#ffdded" d="M3 0h2v1h-2ZM8 0h2v1h-2ZM1 3h1v1h-1ZM11 3h1v1h-1Z"/><path fill="#fff" d="M5 4h3v2h-3Z"/></g>
+    <g transform="translate(0 104)"><use href="#flower-base"/><use href="#flower-top" x="1"/><path fill="#ffdded" d="M4 0h2v1h-2ZM9 0h2v1h-2ZM2 3h1v1h-1ZM12 3h1v1h-1Z"/><path fill="#ffe887" d="M6 4h3v2h-3Z"/></g>
+    <g transform="translate(0 117)"><use href="#flower-base"/><use href="#flower-top"/></g>
+    <g transform="translate(0 130)"><use href="#flower-base"/><use href="#flower-top"/></g>
+    <g transform="translate(0 143)"><use href="#flower-base"/><use href="#flower-top"/></g>
+    <g transform="translate(0 156)"><use href="#flower-base"/><use href="#flower-top"/></g>
+  </g>
+  <g id="block-frames" transform="translate(13 0)">
+    <g transform="translate(0 0)"><use href="#block"/></g>
+    <g transform="translate(0 13)"><use href="#block"/><use href="#shoot" y="1"/></g>
+    <g transform="translate(0 26)"><use href="#block"/><use href="#shoot"/></g>
+    <g transform="translate(0 39)"><use href="#block"/><use href="#shoot"/><use href="#leaves" y="1"/></g>
+    <g transform="translate(0 52)"><use href="#block"/><use href="#shoot"/><use href="#leaves"/></g>
+    <g transform="translate(0 65)"><use href="#block"/><use href="#shoot"/><use href="#leaves"/><path fill="#fff" d="M6 0h1v1H6Z"/></g>
+    <g transform="translate(0 78)"><use href="#block"/><use href="#shoot"/><use href="#leaves"/><path fill="#fff" d="M6 0h1v1H6Z"/></g>
+    <g transform="translate(0 91)"><use href="#block"/><use href="#shoot"/><use href="#leaves"/></g>
+    <g transform="translate(0 104)"><use href="#block"/><use href="#shoot"/><use href="#leaves" y="1"/></g>
+    <g transform="translate(0 117)"><use href="#block"/><use href="#shoot"/></g>
+    <g transform="translate(0 130)"><use href="#block"/><use href="#shoot" y="1"/></g>
+    <g transform="translate(0 143)"><use href="#block"/></g>
+    <g transform="translate(0 156)"><use href="#block"/></g>
+  </g>
+  <g id="gear-frames" transform="translate(26 0) scale(.65)">
+    <g transform="translate(0 0)"><use href="#gear-ring"/><use href="#gear-hub"/></g>
+    <g transform="translate(0 20)"><use href="#gear-ring" transform="rotate(2 10 10)"/><use href="#gear-hub"/></g>
+    <g transform="translate(0 40)"><use href="#gear-ring" transform="rotate(6 10 10)"/><use href="#gear-hub"/></g>
+    <g transform="translate(0 60)"><use href="#gear-ring" transform="rotate(12 10 10)"/><use href="#gear-hub"/></g>
+    <g transform="translate(0 80)"><use href="#gear-ring" transform="rotate(19 10 10)"/><use href="#gear-hub"/></g>
+    <g transform="translate(0 100)"><use href="#gear-ring" transform="rotate(26 10 10)"/><use href="#gear-hub"/></g>
+    <g transform="translate(0 120)"><use href="#gear-ring" transform="rotate(33 10 10)"/><use href="#gear-hub"/></g>
+    <g transform="translate(0 140)"><use href="#gear-ring" transform="rotate(39 10 10)"/><use href="#gear-hub"/></g>
+    <g transform="translate(0 160)"><use href="#gear-ring" transform="rotate(43 10 10)"/><use href="#gear-hub"/></g>
+    <g transform="translate(0 180)"><use href="#gear-ring"/><use href="#gear-hub"/></g>
+    <g transform="translate(0 200)"><use href="#gear-ring"/><use href="#gear-hub"/></g>
+    <g transform="translate(0 220)"><use href="#gear-ring"/><use href="#gear-hub"/></g>
+    <g transform="translate(0 240)"><use href="#gear-ring"/><use href="#gear-hub"/></g>
+  </g>
+  <g id="gem-frames" transform="translate(39 0)">
+    <g transform="translate(0 0)"><use href="#gem"/></g>
+    <g transform="translate(0 13)"><use href="#gem"/><path fill="#fff" d="M4 3h1v1H4Z"/></g>
+    <g transform="translate(0 26)"><use href="#gem"/><use href="#sparkle" x="4" y="3"/></g>
+    <g transform="translate(0 39)"><use href="#gem"/><path fill="#fff" d="M4 3h1v1H4Z"/></g>
+    <g transform="translate(0 52)"><use href="#gem"/><path fill="#c5ffff" d="M5 4h2v1h-1v1h-1Z"/></g>
+    <g transform="translate(0 65)"><use href="#gem"/><path fill="#c5ffff" d="M6 4h2v1h-1v1h-1Z"/></g>
+    <g transform="translate(0 78)"><use href="#gem"/><path fill="#c5ffff" d="M7 4h2v1h-1v1h-1Z"/></g>
+    <g transform="translate(0 91)"><use href="#gem"/><path fill="#c5ffff" d="M8 4h2v1h-1v1h-1Z"/><path fill="#fff" d="M10 3h1v1h-1Z"/></g>
+    <g transform="translate(0 104)"><use href="#gem"/><use href="#sparkle" x="10" y="3"/></g>
+    <g transform="translate(0 117)"><use href="#gem"/><path fill="#fff" d="M10 3h1v1h-1Z"/></g>
+    <g transform="translate(0 130)"><use href="#gem"/></g>
+    <g transform="translate(0 143)"><use href="#gem"/></g>
+    <g transform="translate(0 156)"><use href="#gem"/></g>
+  </g>
+</svg>

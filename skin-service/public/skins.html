@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#121713">
+    <meta name="description" content="Найди игрока по нику, посмотри и скачай скин или плащ для Minecraft Java Edition.">
+    <title>Скины и плащи — Minecraft Launcher</title>
+    <link rel="canonical" href="https://minecraftlauncher-app.vercel.app/skins">
+    <link rel="icon" type="image/svg+xml" href="/launcher-mark.svg">
+    <link rel="stylesheet" href="/site.css">
+    <link rel="stylesheet" href="/gallery.css">
+    <script type="module" src="/gallery.js"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="wrap masthead-inner">
+        <a class="brand" href="/"><img src="/launcher-mark.svg" alt="" width="40" height="40">Minecraft Launcher</a>
+        <nav class="head-links" aria-label="Разделы сайта">
+          <a class="mobile-link" href="/">Скачать</a>
+          <a href="/#features">Возможности</a>
+          <a href="/skins" aria-current="page">Скины</a>
+          <a class="github" href="https://github.com/A-Kozloff-eto-ya/MinecraftLauncher">GitHub <span aria-hidden="true">↗</span></a>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="catalog" id="catalog" aria-labelledby="catalog-title">
+        <div class="catalog-bar">
+          <div class="catalog-intro">
+            <span class="catalog-kicker">Сообщество</span>
+            <h1 id="catalog-title">Скины и плащи</h1>
+            <p>Найди игрока по нику, открой его образ и скачай скин или плащ в PNG.</p>
+          </div>
+          <form id="search" role="search">
+            <label class="sr-only" for="query">Начало игрового ника</label>
+            <div class="search-field">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4.5 4.5"/></svg>
+              <input id="query" name="q" type="search" maxlength="16" placeholder="Начало игрового ника" autocomplete="off" spellcheck="false">
+            </div>
+            <button type="submit">Найти</button>
+          </form>
+        </div>
+        <noscript><p class="notice">Включи JavaScript, чтобы открыть каталог.</p></noscript>
+        <ul class="gallery" id="gallery"></ul>
+        <p class="notice" id="status" role="status" hidden></p>
+        <button class="more" id="more" type="button" hidden>Показать ещё</button>
+        <p class="catalog-note">Хочешь добавить свой образ? Открой вкладку «Персонаж» в лаунчере.</p>
+      </section>
+
+      <footer class="site-footer">
+        <a href="/">← Скачать лаунчер</a>
+        <a href="https://github.com/A-Kozloff-eto-ya/MinecraftLauncher">Исходники на GitHub <span aria-hidden="true">↗</span></a>
+      </footer>
+    </main>
+
+    <template id="player-card">
+      <li class="card">
+        <button type="button" class="player">
+          <span class="stage"></span>
+          <span class="player-meta">
+            <span class="player-name"></span>
+            <span class="player-kind"></span>
+          </span>
+          <span class="arrow" aria-hidden="true">↗</span>
+        </button>
+      </li>
+    </template>
+
+    <dialog id="details" aria-labelledby="player-title">
+      <div class="details-header">
+        <h2 id="player-title"></h2>
+        <form method="dialog"><button class="close" type="submit" aria-label="Закрыть" autofocus>×</button></form>
+      </div>
+      <div class="details-views" id="views"></div>
+      <div class="downloads" id="downloads"></div>
+    </dialog>
+  </body>
+</html>
