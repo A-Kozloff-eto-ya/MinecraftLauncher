@@ -44,7 +44,6 @@ with tempfile.TemporaryDirectory() as tmp:
     (p.directory / "options.txt").write_text("unchanged", encoding="utf-8")
     archive = root / "export.zip"
     archive.write_bytes(b"existing destination")
-    app._choose = lambda *_a, **_kw: [archive]
 
     entered, release = threading.Event(), threading.Event()
     with patch.object(operation, "copy_stream", pause(operation.copy_stream, entered, release)):

@@ -1,6 +1,5 @@
 @container (max-width: 610px) {
   .skin-layout { grid-template-columns: minmax(0,1fr) }
-  .skin-stage { position: relative; top: 0 }
   .page-head .row { flex-wrap: wrap; justify-content: flex-end }
   .page-head .btn { padding-inline: 9px }
   .feature .feature-content { max-width: 95% }

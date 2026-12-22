@@ -48,21 +48,40 @@ const server=uiServer();
   const click=selector=>page.locator(selector).first().click();
   const tab=kind=>click('[data-do=packKind][data-key='+kind+']');
   const ready=kind=>page.locator('[data-project="'+kind+'0"]').waitFor();
+  const checkCover=async kind=>{
+   const hero=page.locator('.catalog-hero');
+   await hero.evaluate(async(el,kind)=>{
+    const url=new URL('catalog/'+kind+'.webp',document.baseURI).href;
+    if(!getComputedStyle(el,'::after').backgroundImage.includes(url))throw Error('Wrong cover for '+kind);
+    const image=new Image();
+    image.src=url;
+    await image.decode();
+    const header=el.getBoundingClientRect();
+    for(const button of el.querySelectorAll('.catalog-tab')){
+     const rect=button.getBoundingClientRect();
+     if(rect.left<header.left||rect.right>header.right||rect.top<header.top||rect.bottom>header.bottom)
+      throw Error('Clipped catalog tab for '+kind);
+    }
+   },kind);
+  };
   const last=()=>page.evaluate(()=>window.requests.at(-1));
   await page.goto('http://127.0.0.1:'+server.address().port);
   await click('#sections [data-do=discover]');
   await ready('mod');
+  await checkCover('mod');
   assert.equal(await page.locator('#catalog-target option').count(),2);
   await click('#catalog-target + button');
   await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
   assert.equal((await last()).identifier,'2');
   await tab('modpack');await ready('modpack');
+  await checkCover('modpack');
   assert.equal(await page.locator('#catalog-target').count(),0);
   assert.equal((await last()).identifier,undefined);
   await page.fill('#catalog-search','slow');await page.keyboard.press('Enter');
   await page.waitForFunction(()=>window.release!==undefined);
   const slow=await last();
   await tab('shader');await ready('shader');
+  await checkCover('shader');
   assert.equal((await last()).identifier,'2');
   assert(await page.evaluate(id=>window.cancelled.includes(id),slow.request));
   await page.evaluate(()=>window.release());
@@ -79,6 +98,7 @@ const server=uiServer();
   assert.equal(await page.locator('.project-copy a').getAttribute('href'),'https://modrinth.com/shader/guide');
   await page.keyboard.press('Escape');
   await tab('resourcepack');await ready('resourcepack');
+  await checkCover('resourcepack');
   assert.equal((await last()).category,'');
   await page.fill('#catalog-search','texture');
   await page.waitForFunction(()=>window.requests.at(-1).query==='texture');

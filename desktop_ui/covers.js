@@ -1,3 +1,5 @@
+import {setBackdrop} from './themes.js';
+
 const titles=['Мастерская','Небесный остров','Лунная тайга','Зимняя долина','Незер','Край','Сакура','Лесной замок',
  'Горное озеро','Чародейская башня','Янтарные пещеры','Старый мост','Вечерний завод','Парящие сады','Северное сияние',
  'Снежные пики','Багровый портал','Звёздный край','Осенний лес','Цитадель','Песчаный берег','Крепость','Кузница','Полярная ночь','Тихая долина'];
@@ -22,8 +24,12 @@ function decorate(node,data,processed=false){
  v.setProperty('--point',processed?'50% 50%':data.x+'% '+data.y+'%');
  v.setProperty('--scale',processed?1:data.zoom/100);
 }
-export function coverTools({by,esc,rpc,modal,closeModal,pickFiles,notify,refresh,dialog,motionAllowed,locked}){
- let timer;
+export function coverTools({by,esc,rpc,modal,closeModal,pickFiles,notify,refresh,dialog,motionAllowed,locked,featured}){
+ let timer,lastBanner;
+ function showBanner(id,src){
+  lastBanner={id,src};
+  setBackdrop(src);
+ }
  const paused=new Set();
  const observer=new IntersectionObserver(entries=>{
   for(const entry of entries)if(entry.isIntersecting){
@@ -56,6 +62,7 @@ export function coverTools({by,esc,rpc,modal,closeModal,pickFiles,notify,refresh
     transition.onfinish=transition.oncancel=()=>previous.remove();
    }
    img.src=url;
+   if(size==='banner')showBanner(identifier,url);
    decorate(img.parentElement,{...defaults,...by(identifier)?.cover},true);
   }catch{}finally{delete img.dataset.pending;}
  }
@@ -65,6 +72,14 @@ export function coverTools({by,esc,rpc,modal,closeModal,pickFiles,notify,refresh
  }
  function sync(){
   clearInterval(timer);observer.disconnect();
+  const banner=document.querySelector('#main img[data-art][data-size="banner"]');
+  if(banner)showBanner(banner.dataset.art,banner.getAttribute('src'));
+  else{
+   const profile=featured();
+   if(!profile)showBanner(null,'valley.webp');
+   else if(lastBanner?.id===profile.id)setBackdrop(lastBanner.src);
+   else showBanner(profile.id,art(theme(profile,profile.cover||defaults)));
+  }
   for(const img of document.querySelectorAll('#main [data-art]')){
    const p=by(img.dataset.art),data={...defaults,...p.cover};
    const panel=img.closest('.instance,.feature,.instance-hero');
@@ -105,7 +120,7 @@ export function coverTools({by,esc,rpc,modal,closeModal,pickFiles,notify,refresh
     '<div class="art-status" role="status"></div><div class="art-layout"><div><div class="row art-tabs">'+tabs.map(([k,t])=>control(k,t)).join('')+'</div><div class="art-source"></div></div>'+
     '<div class="art-controls">'+ranges.map(([key,label,min,max])=>'<label>'+label+' <output></output><input type="range" min="'+min+'" max="'+max+'" data-prop="'+key+'" value="'+style[key]+'"></label>').join('')+
     '<label class="art-color">Цвет акцента <input type="color" value="'+style.accent+'" data-prop="accent"></label></div></div></div>';
-   modal('Оформление',html,{icon:'sliders',wide:true,eyebrow:p.name,inlineErrors:true,label:'Сохранить',footerExtra:control('reset','Сбросить'),submit:async()=>{
+   modal('Оформление',html,{icon:'palette',wide:true,eyebrow:p.name,inlineErrors:true,label:'Сохранить',footerExtra:control('reset','Сбросить'),submit:async()=>{
     await rpc('cover_save',{identifier,style,path,shot,icon});
     closeModal(true);await refresh();notify('Оформление сохранено.');
    }});

@@ -9,7 +9,7 @@ const {createServer} = require('node:http');
 const {extname,sep} = require('node:path');
 const {readFile} = require('node:fs/promises');
 const root=resolve('desktop_ui');
-const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'};
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.ttf':'font/ttf','.otf':'font/otf'};
 function uiServer(){
  return createServer(async(req,res)=>{
   try{

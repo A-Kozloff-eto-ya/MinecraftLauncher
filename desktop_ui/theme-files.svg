@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="208" viewBox="0 0 32 208" shape-rendering="crispEdges">
+  <!-- Twelve steps, with the first pose repeated at the end. -->
+  <defs>
+    <g id="folder">
+      <path fill="#392232" d="M0 2h7v1h1v1h7v2h1v4h-1v3h-1v1H0Z"/>
+      <path fill="#d2873d" d="M1 3h5v1h1v1h7v2H3v4H1Z"/>
+      <path fill="#fff2b0" d="M1 3h5v1H1Zm1 3h11v1H2Z"/>
+      <path fill="#ffc953" d="M3 7h12v3h-1v3H1v-3h1V8h1Z"/>
+      <path fill="#ffe795" d="M3 7h12v1H3v2H2V8h1Z"/>
+      <path fill="#c17d32" d="M13 10h1v3H1v-1h12Z"/>
+    </g>
+    <g id="page">
+      <path fill="#222138" d="M2 0h8v1h1v1h1v1h1v1h1v12H2Z"/>
+      <path fill="#f3f5ff" d="M3 1h6v4h4v10H3Z"/>
+      <path fill="#92a5c1" d="M10 2h1v1h1v1h-2ZM5 7h6v1H5Zm0 2h6v1H5Zm0 2h4v1H5Zm7-6h1v10H3v-1h9Z"/>
+    </g>
+    <g id="front">
+      <path fill="#ffc953" d="M3 7h12v3h-1v3H1v-3h1V8h1Z"/>
+      <path fill="#ffe795" d="M3 7h12v1H3v2H2V8h1Z"/>
+      <path fill="#c17d32" d="M13 10h1v3H1v-1h12Z"/>
+    </g>
+    <g id="letter">
+      <path fill="#392232" d="M3 1h10v9H3Z"/>
+      <path fill="#fcf8ea" d="M4 2h8v7H4Z"/>
+      <path fill="#95acd2" d="M5 3h6v1H5ZM5 5h4v1H5Z"/>
+    </g>
+  </defs>
+  <g id="folder-frames" transform="translate(0 0)">
+    <g transform="translate(0 0)"><use href="#folder"/></g>
+    <g transform="translate(0 16)"><use href="#folder"/><use href="#letter" y="4"/><use href="#front" y="1"/></g>
+    <g transform="translate(0 32)"><use href="#folder"/><use href="#letter" y="3"/><use href="#front" y="1"/></g>
+    <g transform="translate(0 48)"><use href="#folder"/><use href="#letter" y="2"/><use href="#front" y="1"/></g>
+    <g transform="translate(0 64)"><use href="#folder"/><use href="#letter" y="1"/><use href="#front" y="1"/></g>
+    <g transform="translate(0 80)"><use href="#folder"/><use href="#letter"/><use href="#front" y="1"/></g>
+    <g transform="translate(0 96)"><use href="#folder"/><use href="#letter"/><use href="#front" y="1"/></g>
+    <g transform="translate(0 112)"><use href="#folder"/><use href="#letter"/><use href="#front" y="1"/></g>
+    <g transform="translate(0 128)"><use href="#folder"/><use href="#letter" y="1"/><use href="#front" y="1"/></g>
+    <g transform="translate(0 144)"><use href="#folder"/><use href="#letter" y="2"/><use href="#front" y="1"/></g>
+    <g transform="translate(0 160)"><use href="#folder"/><use href="#letter" y="3"/><use href="#front" y="1"/></g>
+    <g transform="translate(0 176)"><use href="#folder"/><use href="#letter" y="4"/><use href="#front" y="1"/></g>
+    <g transform="translate(0 192)"><use href="#folder"/></g>
+  </g>
+  <g id="page-frames" transform="translate(16 0)">
+    <g transform="translate(0 0)"><use href="#page"/></g>
+    <g transform="translate(0 16)"><use href="#page"/><path fill="#2b66a8" d="M5 7h1v1H5Z"/></g>
+    <g transform="translate(0 32)"><use href="#page"/><path fill="#2b66a8" d="M5 7h3v1H5Z"/></g>
+    <g transform="translate(0 48)"><use href="#page"/><path fill="#2b66a8" d="M5 7h5v1H5Z"/></g>
+    <g transform="translate(0 64)"><use href="#page"/><path fill="#2b66a8" d="M5 7h6v1H5Z"/></g>
+    <g transform="translate(0 80)"><use href="#page"/><path fill="#2b66a8" d="M5 7h6v1H5Z"/><path fill="#2b66a8" d="M5 9h2v1H5Z"/></g>
+    <g transform="translate(0 96)"><use href="#page"/><path fill="#2b66a8" d="M5 7h6v1H5Z"/><path fill="#2b66a8" d="M5 9h4v1H5Z"/></g>
+    <g transform="translate(0 112)"><use href="#page"/><path fill="#2b66a8" d="M5 7h6v1H5Z"/><path fill="#2b66a8" d="M5 9h6v1H5Z"/></g>
+    <g transform="translate(0 128)"><use href="#page"/><path fill="#2b66a8" d="M5 7h6v1H5Z"/><path fill="#2b66a8" d="M5 9h6v1H5Z"/><path fill="#2b66a8" d="M5 11h2v1H5Z"/></g>
+    <g transform="translate(0 144)"><use href="#page"/><path fill="#2b66a8" d="M5 7h6v1H5Z"/><path fill="#2b66a8" d="M5 9h6v1H5Z"/><path fill="#2b66a8" d="M5 11h3v1H5Z"/></g>
+    <g transform="translate(0 160)"><use href="#page"/></g>
+    <g transform="translate(0 176)"><use href="#page"/></g>
+    <g transform="translate(0 192)"><use href="#page"/></g>
+  </g>
+</svg>

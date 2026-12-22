@@ -2,7 +2,6 @@
 const unit=8;
 const poses={yaw:-.42,pitch:-.14,zoom:1};
 const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
-const wrap=value=>value%(2*Math.PI);
 const node=className=>Object.assign(document.createElement('div'),{className});
 const px=n=>`${n*unit}px`;
 const xyz=(x,y,z)=>`translate3d(${px(x)},${px(y)},${px(z)})`;
@@ -73,6 +72,7 @@ export class AvatarView {
   this.zoom=node('voxel-zoom');this.camera=node('voxel-camera');this.zoom.append(this.camera);
   this.zoom.setAttribute('aria-hidden','true');root.append(this.zoom);
   this.resize=new ResizeObserver(([{contentRect:{width,height}}])=>{
+   this.zoom.classList.remove('ease-camera');
    this.fit=Math.min((height-26)/(32*unit),(width-38)/(23*unit));this.update();
   });
   this.resize.observe(root);
@@ -85,6 +85,7 @@ export class AvatarView {
   on(document,'visibilitychange',()=>this.visibility());
   on(root,'pointerdown',e=>{
    if(e.button!==0||this.drag)return;
+   this.camera.classList.remove('ease-camera');
    this.drag={id:e.pointerId,x:e.clientX,y:e.clientY};root.setPointerCapture(e.pointerId);
   });
   on(root,'pointermove',e=>{
@@ -108,9 +109,25 @@ export class AvatarView {
  load(textures){
   this.camera.replaceChildren(makeRig(textures));this.root.dataset.ready='true';
  }
- orbit(yaw,pitch){this.pose.yaw=wrap(this.pose.yaw+yaw);this.pose.pitch=clamp(this.pose.pitch+pitch,-1.05,.75);this.update();}
- scaleBy(delta){this.pose.zoom=clamp(this.pose.zoom+delta,.66,1.42);this.update();}
- reset(){Object.assign(this.pose,poses);this.update();}
+ orbit(yaw,pitch){
+  if(!this.drag)this.camera.classList.add('ease-camera');
+  this.pose.yaw+=yaw;
+  this.pose.pitch=clamp(this.pose.pitch+pitch,-1.05,.75);
+  this.update();
+ }
+ scaleBy(delta){
+  this.zoom.classList.add('ease-camera');
+  this.pose.zoom=clamp(this.pose.zoom+delta,.66,1.42);
+  this.update();
+ }
+ reset(){
+  // Return by the shortest arc, even after several full turns.
+  const turn=2*Math.PI,turns=Math.round((this.pose.yaw-poses.yaw)/turn);
+  Object.assign(this.pose,poses,{yaw:poses.yaw+turns*turn});
+  this.camera.classList.add('ease-camera');
+  this.zoom.classList.add('ease-camera');
+  this.update();
+ }
  walk(playing){this.root.dataset.walking=String(playing);}
  visibility(){this.root.dataset.visible=String(this.visible&&!document.hidden);}
  update(){

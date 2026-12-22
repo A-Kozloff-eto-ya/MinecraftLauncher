@@ -23,11 +23,11 @@ export function createUpdater({s, $, rpc, notify, dialog, updateDialog, section,
   $('#update-current').textContent=u.current;
   $('#update-target').hidden=!u.version;$('#update-version').textContent=u.version||'';
   const message=({checking:'Проверяю стабильные релизы на GitHub…',
-   downloading:'Скачиваю установщик с GitHub. После загрузки проверю его SHA-256 и версию.',
+   downloading:s.portable?'Скачиваю Portable ZIP с GitHub. Проверю SHA-256 и версию.':'Скачиваю установщик с GitHub. После загрузки проверю его SHA-256 и версию.',
    current:'Установлена последняя стабильная версия.',
    ready:'Файл скачан и проверен. Лаунчер закроется на время установки и откроется снова. Сборки и настройки сохранятся.'
     +(run.awaitConfirmation?' Установка начнётся только после нажатия кнопки.':''),
-   installing:'Запускаю установщик. Лаунчер откроется снова после обновления.',
+   installing:s.portable?'Обновляю Portable. Лаунчер откроется снова.':'Запускаю установщик. Лаунчер откроется снова после обновления.',
    error:run.error||u.error||'Не удалось проверить обновление.',retry:u.error})[active];
   if($('#update-message').textContent!==message)$('#update-message').textContent=message;
   const progress=$('#update-progress');progress.hidden=!['downloading','ready'].includes(active)||!u.total;
@@ -39,6 +39,7 @@ export function createUpdater({s, $, rpc, notify, dialog, updateDialog, section,
   }
   if(run.controls===active)return;
   run.controls=active;
+  $('#update-symbol').classList.toggle('updating',['checking','downloading','installing'].includes(active));
   $('#update-release').innerHTML=btn(u.version?'Что изменилось на GitHub':'Релизы на GitHub','file','updateRelease',undefined,'ghost',installing);
   $('#update-actions').innerHTML=
    btn(ready||['checking','downloading','retry'].includes(active)?(run.startup?'Запустить без обновления':'Закрыть без установки'):'Закрыть',null,'skipUpdate',undefined,ready?'':'primary',installing)

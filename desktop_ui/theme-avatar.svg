@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="16" viewBox="0 0 80 16" shape-rendering="crispEdges">
+  <path id="pause" d="M3 2h4v12H3zm6 0h4v12H9z"/>
+  <path id="play" transform="translate(16 0)" d="M3 2h2v1h2v1h2v1h2v1h2v1h2v2h-2v1h-2v1H9v1H7v1H5v1H3z"/>
+  <path id="reset" transform="translate(32 0)" d="M5 1h6v1h2v2h1V2h2v6h-6V6h2V5h-1V4h-1V3H6v1H4v2H3v4h1v2h2v1h4v-1h2v-2h2v3h-2v1h-1v1H5v-1H3v-2H1v-2H0V6h1V4h2V2h2z"/>
+  <path id="rotate" transform="translate(48 0)" d="M0 7h1V6h1V5h1V4h2v2H4v1h8V6h-1V4h2v1h1v1h1v1h1v2h-1v1h-1v1h-1v1h-2v-2h1V9H4v1h1v2H3v-1H2v-1H1V9H0z"/>
+  <path id="wheel" transform="translate(64 0)" fill-rule="evenodd" d="M5 0h6v1h2v2h1v10h-1v2h-2v1H5v-1H3v-2H2V3h1V1h2zM5 2v1H4v10h1v1h6v-1h1V3h-1V2zM7 3h2v5H7z"/>
+</svg>

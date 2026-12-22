@@ -1,4 +1,4 @@
-export function createVersions({$,s,by,current,dialog,rpc,modal,closeModal,showModText,paintCancel,mountSelects,closeSelect,checkbox,field,select,esc,val,notify,reloadMods,confirmPlan,setModConflictJump,showConflictMod,reportError,lines,btn,ico}){
+export function createVersions({$,s,by,current,dialog,rpc,modal,closeModal,showModText,paintCancel,mountSelects,closeSelect,checkbox,field,select,esc,val,notify,reloadMods,confirmPlan,setModConflictJump,showConflictMod,reportError}){
 async function switchModVersion(project){
  const profile=current();if(!profile)return;
  const filename=s.mods?.find(m=>m.project===project&&m.versioned)?.file;

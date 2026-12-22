@@ -2,7 +2,7 @@ const date=value=>value?new Date(value*1000).toLocaleString('ru',{dateStyle:'sho
 const duration=n=>n>=3600?`${Math.floor(n/3600)} ч ${Math.floor(n/60)%60} мин`:n>=60?`${Math.floor(n/60)} мин`:`${n||0} с`;
 const size=n=>n>=1073741824?(n/1073741824).toFixed(1)+' ГБ':(n/1048576).toFixed(1)+' МБ';
 
-export function tools({s,btn,by,esc,rpc,modal,closeModal,field,input,select,val,notify,refresh,launchBuild,reloadMods,lines,pickFiles,dialog,$,locked}){
+export function tools({s,btn,by,esc,rpc,modal,closeModal,field,input,select,val,notify,refresh,launchBuild,reloadMods,lines,dialog,$}){
  const row=(name,meta='',actions='')=>`<article class="tool-row"><div><strong>${esc(name)}</strong><small>${esc(meta)}</small></div>${actions?`<div class="row wrap">${actions}</div>`:''}</article>`;
  const list=rows=>`<div class="tool-list">${rows.join('')||'<p class="muted">Пока пусто.</p>'}</div>`;
  const transferInfo=t=>t?.bytes?size(t.bytes)+' · Файлов загружено — '+t.completed:'';
@@ -40,7 +40,7 @@ export function tools({s,btn,by,esc,rpc,modal,closeModal,field,input,select,val,
    const body=list(worlds.map((w,i)=>row(w.title,[w.folder,w.version,date(w.date),w.message].filter(Boolean).join(' · '),
     w.damaged?btn('Найти копию','refresh','recoverWorld',JSON.stringify({identifier:id,folder:w.folder}),'compact primary'):
     (data.quick&&w.state!=='block'?btn('Играть','triangle','worldPlay',i,'compact primary'):'')+
-    btn('Копировать','box','worldCopy',i,'compact')+btn('В архив','download','worldSave',i,'compact'))));
+    btn('Копировать','copy','worldCopy',i,'compact')+btn('В архив','download','worldSave',i,'compact'))));
    modal('Миры',`<p class="muted">Миры из папки saves. ${data.quick?'Перед быстрым запуском сохранится копия.':'Открывай миры через меню одиночной игры.'}</p>`+body,
     {eyebrow:by(id).name,icon:'box',wide:true,footerExtra:btn('Резервные копии','box','backups',id)});
   },

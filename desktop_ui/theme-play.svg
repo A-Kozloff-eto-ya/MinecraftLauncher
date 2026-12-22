@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="208" viewBox="0 0 16 208" shape-rendering="crispEdges">
+  <defs>
+    <path id="face" d="M3 2h1v1h2v1h2v1h2v1h2v1h2v2h-2v1h-2v1H8v1H6v1H4v1H3z"/>
+    <clipPath id="inside"><use href="#face"/></clipPath>
+    <g id="play">
+      <path fill="#101819" d="M2 1h3v1h2v1h2v1h2v1h2v1h2v4h-2v1h-2v1H9v1H7v1H5v1H2z"/>
+      <use href="#face" fill="#66eea2"/>
+      <path fill="#ddffda" d="M3 2h1v1h2v1h2v1h2v1H8V5H6V4H4v8H3z"/>
+      <path fill="#16866e" d="M3 12h1v-1h2v-1h2V9h2V8h4v1h-2v1h-2v1H8v1H6v1H4v1H3z"/>
+    </g>
+    <path id="arrow" fill="#fff" d="M0 3h2v1h1v1h1v1h1v1h1v2H5v1H4v1H3v1H2v1H0v-1h1v-1h1v-1h1V9h1V7H3V6H2V5H1V4H0z"/>
+  </defs>
+  <use href="#play"/>
+  <g transform="translate(0 16)"><use href="#play"/><g clip-path="url(#inside)"><use href="#arrow" x="-2"/></g></g>
+  <g transform="translate(0 32)"><use href="#play"/><g clip-path="url(#inside)"><use href="#arrow" x="-1"/></g></g>
+  <g transform="translate(0 48)"><use href="#play"/><g clip-path="url(#inside)"><use href="#arrow"/></g></g>
+  <g transform="translate(0 64)"><use href="#play"/><g clip-path="url(#inside)"><use href="#arrow" x="1"/></g></g>
+  <g transform="translate(0 80)"><use href="#play"/><g clip-path="url(#inside)"><use href="#arrow" x="2"/></g></g>
+  <g transform="translate(0 96)"><use href="#play"/><g clip-path="url(#inside)"><use href="#arrow" x="3"/></g></g>
+  <g transform="translate(0 112)"><use href="#play"/><g clip-path="url(#inside)"><use href="#arrow" x="4"/></g></g>
+  <g transform="translate(0 128)"><use href="#play"/><g clip-path="url(#inside)"><use href="#arrow" x="5"/></g></g>
+  <g transform="translate(0 144)"><use href="#play"/><g clip-path="url(#inside)"><use href="#arrow" x="6"/></g></g>
+  <g transform="translate(0 160)"><use href="#play"/><g clip-path="url(#inside)"><use href="#arrow" x="8"/></g></g>
+  <g transform="translate(0 176)"><use href="#play"/><g clip-path="url(#inside)"><use href="#arrow" x="10"/></g></g>
+  <use href="#play" y="192"/>
+</svg>

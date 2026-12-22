@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, copy_metadata
+from PyInstaller.utils.hooks import copy_metadata
 
 
 project = Path(SPECPATH).parent
@@ -11,8 +11,7 @@ data = [
     (str(project / "desktop_ui"), "desktop_ui"),
     (str(launcher_icon), "assets"),
 ]
-data += collect_data_files("tkinterdnd2", includes=["tkdnd/**"])
-for dependency in ("minecraft-launcher-lib", "certifi", "Pillow", "tkinterdnd2",
+for dependency in ("minecraft-launcher-lib", "certifi", "Pillow",
                    "requests", "charset-normalizer", "idna", "urllib3", "rarfile", "pywebview"):
     data += copy_metadata(dependency)
 
@@ -24,6 +23,7 @@ analysis = Analysis(
     [str(project / "desktop.py")],
     pathex=[str(project)],
     datas=data,
+    excludes=["tkinter", "PIL.ImageTk"],
 )
 executable = EXE(
     PYZ(analysis.pure),

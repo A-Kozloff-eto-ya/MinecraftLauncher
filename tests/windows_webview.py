@@ -81,6 +81,16 @@ def run():
                 if not window.events.loaded.wait(20):
                     raise RuntimeError("The WebView2 control did not load")
                 wait(".instance-title")
+                window.run_js("document.querySelector('#utilities [data-do=settings]').click()")
+                wait(".theme-choices")
+                for theme in ("inventory", "glass", "inventory-glass", "default"):
+                    window.run_js(f"document.querySelector('[name=launcher-theme][value={theme}]').click()")
+                    wait(f"html[data-theme={theme}]" if theme != "default" else "html:not([data-theme])")
+                    assert app.settings["theme"] == theme
+                    if theme == "glass":
+                        wait("html[style*='--cover-accent']")
+                window.run_js("document.querySelector('#sections [data-do=home]').click()")
+                wait(".instance-title")
                 window.run_js("document.querySelector('.instance-title').click()")
                 wait("[data-do=worlds]")
                 start = time.monotonic()

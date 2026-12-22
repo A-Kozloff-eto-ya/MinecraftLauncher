@@ -54,14 +54,18 @@ def run(root):
     app.api.search_projects = search
     app.api.versions_by_hash = lambda hashes: {digest: {"project_id": "demoShader", "files": [
         {"filename": "original.zip", "hashes": {"sha512": digest}}]}} if hashes == [digest] else {}
-    app._cmd_file_places = lambda: []
+    exports = root / "exports"
+    exports.mkdir()
+    for i in range(24):
+        (exports / f"Folder {i}").mkdir()
+    app._cmd_file_places = lambda: [{"name": "Экспорт", "path": str(exports)}, {"name": "Снимки", "path": str(shots)}]
     allowed = {"file_places", "file_browse", "cover_preview", "cover_shots", "cover_image", "cover_save","snapshot", "select", "activity", "mods", "health", "worlds", "world_backup", "restore_world",
                "mod_icons", "backups", "verify_backup", "world_recovery", "statistics", "downloads", "cancel", "cancel_operation",
-               "search", "cancel_search"}
+               "search", "cancel_search", "theme", "appearance", "avatar_textures"}
     for line in sys.stdin:
         seq, command, args = json.loads(line)
         if command == "file_browse":
-            args["path"] = str(shots)
+            args["path"] = str(exports if args["purpose"] == "prefs_export" else shots)
         if command not in allowed:
             raise RuntimeError(command)
         print(json.dumps([seq,app.invoke(command,args)]),flush=True)

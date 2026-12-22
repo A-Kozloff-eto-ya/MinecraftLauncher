@@ -51,6 +51,15 @@ Source: "{#AppFiles}\_internal\assets\launcher.ico"; DestDir: "{app}\_internal\a
 Source: "uninstall.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
+; Retire the bundled Tcl/Tk runtime from previous releases.
+Type: filesandordirs; Name: "{app}\_internal\_tcl_data"
+Type: filesandordirs; Name: "{app}\_internal\_tk_data"
+Type: filesandordirs; Name: "{app}\_internal\tcl8"
+Type: filesandordirs; Name: "{app}\_internal\tkinterdnd2"
+Type: filesandordirs; Name: "{app}\_internal\tkinterdnd2-0.7.0.dist-info"
+Type: files; Name: "{app}\_internal\_tkinter.pyd"
+Type: files; Name: "{app}\_internal\tcl86t.dll"
+Type: files; Name: "{app}\_internal\tk86t.dll"
 Type: files; Name: "{app}\_internal\assets\network-host-26.3-fabric.jar"
 
 [Icons]

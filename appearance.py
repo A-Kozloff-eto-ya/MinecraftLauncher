@@ -190,33 +190,10 @@ class AppearanceStore:
         path = self.texture_path(kind)
         return open_texture(path, kind) if path.is_file() else None
 
-    def set_texture(self, kind, source):
-        image = open_texture(source, kind)
-        save_texture(image, self.texture_path(kind))
-        settings = self.read_settings()
-        settings[f"{kind}_name"] = source.name
-        settings.pop(f"{kind}_cleared", None)
-        if kind == "skin":
-            settings["model"] = skin_model(image)
-        write_json(self.settings, settings)
-        return image
-
-    def clear_texture(self, kind):
-        self.texture_path(kind).unlink(missing_ok=True)
-        settings = self.read_settings()
-        settings.pop(f"{kind}_name", None)
-        settings[f"{kind}_cleared"] = True
-        write_json(self.settings, settings)
-
-    def set_model(self, model):
-        settings = self.read_settings()
-        settings["model"] = model
-        write_json(self.settings, settings)
-
     def consent_key(self, nickname):
         return (self.shared_source or {}).get("root", "") + "|" + nickname.casefold()
 
-    def publish(self, nickname: str, status, *, force=False, timeout=30) -> None:
+    def publish(self, nickname: str, status, *, timeout=30) -> None:
         if not self.shared_source:
             raise LauncherError("Сервис скинов ещё не подключён.")
         if not NICKNAME_PATTERN.fullmatch(nickname):
@@ -251,7 +228,7 @@ class AppearanceStore:
             signature = hashlib.sha256(png).hexdigest()
             if kind == "skin":
                 signature = f"{model if image.width == image.height else 'default'}:{signature}"
-            if not force and previous.get(kind) == signature:
+            if previous.get(kind) == signature:
                 continue
             if encoded.tell() > MAX_PUBLISHED_PNG_BYTES:
                 label = "Скин" if kind == "skin" else "Плащ"
@@ -305,16 +282,10 @@ class AppearanceStore:
         return any(path.is_file() and path.name.casefold().startswith("customskinloader")
                    for path in profile.mods_dir.glob("*.jar"))
 
-    def ensure_skin_loader(self, profile, api, status, *, enable_disabled=False):
+    def ensure_skin_loader(self, profile, api, status):
         if not self.has_skin_loader(profile):
-            entry = api.installed(profile).get(SKIN_LOADER_PROJECT)
-            if entry:
-                if not enable_disabled:
-                    raise LauncherError("CustomSkinLoader отключён в этой сборке.")
-                path = api.file_path(profile, entry["filename"])
-                changes, plan = api.plan_toggle(profile, path.name)
-                api.toggle(profile, changes, plan, status)
-                return
+            if api.installed(profile).get(SKIN_LOADER_PROJECT):
+                raise LauncherError("CustomSkinLoader отключён в этой сборке.")
             api.install(profile, {"project_id": SKIN_LOADER_PROJECT, "title": "CustomSkinLoader"}, status)
 
     def sync_game(self, profile: Profile, nickname: str, *, include_shared=True) -> None:

@@ -43,5 +43,7 @@ $distDir = Join-Path $buildDir 'dist'
 if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
 
 $appFiles = Join-Path $distDir 'MinecraftLauncher'
+& $Python (Join-Path $project 'portable.py') $appFiles $OutputDirectory
+if ($LASTEXITCODE -ne 0) { throw 'Portable ZIP build failed.' }
 & $compilerExe /Q "/DAppFiles=$appFiles" "/DLauncherVersion=$launcherVersion" "/O$OutputDirectory" (Join-Path $PSScriptRoot 'setup.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed.' }

@@ -1,7 +1,6 @@
 """Local rollback copies for launcher metadata. Never include these in exports."""
 import json
 import logging
-import os
 import shutil
 import tempfile
 from pathlib import Path

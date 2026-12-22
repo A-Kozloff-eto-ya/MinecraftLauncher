@@ -12,7 +12,7 @@ const icons={
  download:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5', upload:'M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5',
  folder:'M3 19V5h6l2 3h10v11z', grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  list:'M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1',
- ring:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z', check:'m5 12 4 4L19 6',
+ check:'m5 12 4 4L19 6',
  fabric:'M4 19 18 5m-8 8V8l5-5h6v6l-5 5H9m-3 3v-4',
  forge:'M3 7h18l-3.8 5-4 1.5v3L17 20H7l3.8-3.5v-3L6 12 3 7z',
  neoforge:'m12 2 .8 3.2L16 6l-3.2.8-.8 3.2-.8-3.2L8 6l3.2-.8L12 2ZM3 10h6m6 0h6l-4 4-4 1v2l4 3H7l4-3v-2l-4-1-4-4Z',
@@ -23,7 +23,12 @@ const icons={
  walk:'M13 4a1.5 1.5 0 1 0 0 .1M6 11l4-3h3l3 4 3 1M9 21l3-6-2-2 2-5m0 7 4 2 1 4',
  pause:'M9 5v14m6-14v14',
 };
-export const ico=(k,extra='')=>`<svg ${extra} viewBox="0 0 24 24" fill="${k==='triangle'?'currentColor':'none'}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[k==='triangle'?'play':k]||icons.cube}"/></svg>`;
+// Shape aliases keep the other themes and Windows high contrast usable.
+const outline={triangle:'play',copy:'box',palette:'sliders'};
+export const ico=(k,extra='')=>{
+ const glyph=Object.hasOwn(icons,k)||Object.hasOwn(outline,k)?k:'cube';
+ return `<svg ${extra} data-glyph="${glyph}" viewBox="0 0 24 24" fill="${k==='triangle'?'currentColor':'none'}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[outline[glyph]||glyph]}"/></svg>`;
+};
 export const logo='<img class="brand-mark" src="brand/256.png" alt="" aria-hidden="true" draggable="false">';
 export const attr=(a,k)=>`data-do="${a}"${k===undefined?'':` data-key="${esc(k)}"`}`;
 export const field=(label,content,full=false)=>`<label class="field${full?' full':''}"><span>${esc(label)}</span>${content}</label>`;

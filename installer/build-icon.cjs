@@ -107,7 +107,7 @@ for (const [name, {palette, top, left, right}] of Object.entries(designs)) {
   fs.writeFileSync(join(output, name + '.png'), images.get(256));
   if (name === active) {
     fs.writeFileSync(join(root, 'assets/launcher.ico'), ico);
-    for (const size of [16, 32, 48, 128, 256]) {
+    for (const size of [32, 256]) {
       fs.writeFileSync(join(brand, size + '.png'), images.get(size));
     }
   }

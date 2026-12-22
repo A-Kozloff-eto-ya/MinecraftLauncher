@@ -8,6 +8,15 @@ from launcher_core import Game, LauncherError
 from operation import publish_output
 
 
+THEMES = {"default": "Стандартная", "inventory": "Inventory",
+          "glass": "Dynamic Glass", "inventory-glass": "Inventory Glass"}
+
+
+def launcher_theme(settings):
+    value = settings.get("theme")
+    return value if isinstance(value, str) and value in THEMES else "default"
+
+
 def portable(settings):
     nickname = settings["nickname"]
     memory = int(settings["memory"])
@@ -18,7 +27,7 @@ def portable(settings):
 
 
 def export_preferences(settings, destination, overwrite):
-    data = {"format": "minecraft-launcher-settings-v1", **portable(settings)}
+    data = {"format": "minecraft-launcher-settings-v1", **portable(settings), "theme": launcher_theme(settings)}
     fd, filename = tempfile.mkstemp(dir=destination.parent)
     tmp = Path(filename)
     try:
@@ -38,6 +47,10 @@ def import_preferences(source):
                 or not isinstance(data.get("nickname"), str) or not isinstance(data.get("memory"), str)
                 or type(data.get("auto_update")) is not bool or type(data.get("reduce_motion")) is not bool):
             raise ValueError()
-        return portable(data)
+        result = portable(data)
+        # Older exports have no theme and should leave the current one alone.
+        if "theme" in data:
+            result["theme"] = launcher_theme(data)
+        return result
     except (ValueError, KeyError, RecursionError) as exc:
         raise LauncherError("Выбери JSON, экспортированный из настроек лаунчера.") from exc

@@ -1,4 +1,5 @@
 import {coverTools} from './covers.js';
+import {applyTheme,themePicker,saveTheme,slotItem} from './themes.js';
 import {createVersions} from './versions.js';
 import {createPicker} from './picker.js';
 import {tools} from './tools.js';
@@ -15,16 +16,17 @@ import {renderRichText,summaryText,catalogText} from './rich_text.js';
 const $=(s,r=document)=>r.querySelector(s), main=$('#main'), dialog=$('#dialog'), menu=$('#context-menu');
 const updateDialog=$('#update-dialog');
 const mutate=new Set(['coverEdit','play','playWithoutSkins','create','createModded','importBuild','install','skinAdd','skinCopy','skinEdit','skinCape','skinNoCape','skinDelete','skinEquip','saveSettings','versions','edit','copy','exportBuild','delete','repair','importMods','toggleMod','removeMod','switchModVersion','undoModVersion','bulkModUpdates','recognizeMod']);
-for(const name of ['worldPlay','worldCopy','worldRestore','recoverWorld','worldSave','deleteBackup','historyUndo','packPlan','restoreBuild','purgeBuild','importPreferences','exportPreferences'])mutate.add(name);
+for(const name of ['worldPlay','worldCopy','worldRestore','recoverWorld','worldSave','deleteBackup','historyUndo','packPlan','restoreBuild','purgeBuild','importPreferences','exportPreferences','createPortable'])mutate.add(name);
 const btn=(label,glyph,a,key,kind='',disabled=false,title=label)=>`<button type="button" class="btn ${kind}" ${attr(a,key)} ${mutate.has(a)?'data-lock':''} ${disabled||mutate.has(a)&&locked()?'disabled':''} title="${esc(title)}" aria-label="${esc(title)}">${glyph?ico(glyph):''}${label?`<span class="btn-label">${esc(label)}</span>`:''}</button>`;
-const routes={home:['Играть','play'],discover:['Каталог','compass'],skins:['Персонаж','shirt'],settings:['Настройки','settings'],detail:['Сборка','cube']};
+const routes={home:['Играть','triangle'],discover:['Каталог','compass'],skins:['Персонаж','shirt'],settings:['Настройки','settings'],detail:['Сборка','cube']};
 const s={route:'home',detail:null,tab:'overview',profiles:[],recent:[],selected:null,nickname:'Player',activity:{},reduceMotion:false,
  query:'',sort:'recent',view:'grid',target:'', catalog:{...catalogFilters('mod'),serial:0,hits:[],seen:new Set(),installed:new Set(),total:0,offset:0},
  mods:null,modUndo:null,modQuery:'',modNames:new Set(),modConflictJump:null,appearance:null,look:null,avatar:{},walking:true};
-let history=[['home',null]], index=0, toastTimer, cancelModal, lastActivity, booted=false;
-const by=id=>s.profiles.find(p=>p.id===id), selected=()=>by(s.selected), current=()=>by(s.detail);
+let history=[['home',null]], index=0, toastTimer, cancelModal, lastActivity, booted=false, settingsReady=false;
+let profilesById=new Map();
+const by=id=>profilesById.get(id), selected=()=>by(s.selected), current=()=>by(s.detail);
 const locked=()=>Boolean(s.activity.running||s.activity.busy);
-const tracked=new Set(['world_copy','world_recovery','restore_world','world_backup','verify_backup','pack_plan','purge_build','versions','create','play','repair','copy','delete','import_build','export_build','import_mods','export_mods',
+const tracked=new Set(['create_portable','world_copy','world_recovery','restore_world','world_backup','verify_backup','pack_plan','purge_build','versions','create','play','repair','copy','delete','import_build','export_build','import_mods','export_mods',
  'project','install','toggle_mod','remove_mod','mod_versions','mod_recognize','mod_version_plan','mod_version_undo','mod_updates','mod_updates_plan','commit','skin_add','skin_copy_default','skin_edit','skin_cape','skin_delete','skin_equip','settings']);
 let outstanding=0,pollTimer,observing=false;
 function scheduleActivity(delay){
@@ -91,7 +93,12 @@ function activity(a){
  const key=JSON.stringify([message,a?.busy,a?.running,a?.progress,a?.operation]);
  if(lastActivity!==key){
   const live=$('#activity');live.parentElement.hidden=!(a.running||a.busy||a.operation);live.title=message;lastActivity=key;
-  live.innerHTML=`<span class="status-dot${locked()?' green':''}${a?.busy?' pulse':''}"></span><span class="truncate activity-text">${esc(message)}</span>${a?.progress!=null?`<progress max="1" value="${Math.max(0,Math.min(1,a.progress))}"></progress>`:''}`;
+  const dot=$('.status-dot',live),text=$('.activity-text',live),progress=$('progress',live);
+  dot.classList.toggle('green',locked());
+  dot.classList.toggle('pulse',Boolean(a.busy));
+  if(text.textContent!==message)text.textContent=message;
+  progress.hidden=a.progress==null;
+  if(!progress.hidden)progress.value=a.progress;
  }
  if(old!==locked()) document.querySelectorAll('[data-lock]').forEach(x=>{x.disabled=locked()||(x.dataset.do==='exportMods'&&!s.modNames.size);});
  paintCancel();actions.paintJob(a);
@@ -108,7 +115,7 @@ function showFailure(p,a){
  const d=a.diagnosis;
  const action={settings:'Открыть настройки',memory:'Проверить память',mods:'Проверить моды',repair:'Проверить файлы'}[d.action];
  const extra=action&&!(d.action==='mods'&&p.loader==='vanilla')?
-  btn(action,'sliders','diagnosticAction',p.id):'';
+  btn(action,d.action==='settings'?'settings':'sliders','diagnosticAction',p.id):'';
  const recovery=a.worldBackup&&a.worldFolder?'<p>Лаунчер проверит копию перед запуском. Если она повреждена, он поищет другую копию этого мира.</p>'+
    btn('Восстановить копию мира','refresh','recoverWorld',JSON.stringify({identifier:p.id,folder:a.worldFolder,preferred:a.worldBackup})):'';
  modal(d.title,`<p>${esc(a.exitMessage)}</p><p class="muted">${esc(d.advice)}</p>
@@ -128,16 +135,32 @@ function showFailure(p,a){
 async function refresh(redraw=true){
  const {activity:live,...data}=await rpc('snapshot');
  Object.assign(s,data);
+ profilesById=new Map(s.profiles.map(p=>[p.id,p]));
+ settingsReady=true;
+ applyTheme(s.theme);
  if(!by(s.target)||by(s.target).loader==='vanilla') s.target=(selected()?.loader!=='vanilla'&&selected()?.id)||s.profiles.find(p=>p.loader!=='vanilla')?.id||'';
  document.documentElement.classList.toggle('reduce-motion',s.reduceMotion);
  activity(live);if(redraw) render();
 }
-const profileMenu=$('#profile-menu');
+const profileMenu=$('#profile-menu'),shortcuts=$('.profile-builds');
 let buildScroll=0;
-$('.profile-builds').addEventListener('scroll',e=>{if(profileMenu.matches(':popover-open'))buildScroll=e.target.scrollTop;});
+shortcuts.addEventListener('scroll',()=>{if(profileMenu.matches(':popover-open'))buildScroll=shortcuts.scrollTop;});
 profileMenu.addEventListener('toggle',e=>{
- if(e.newState==='open')$('.profile-builds').scrollTop=buildScroll;
+ if(e.newState==='open')shortcuts.scrollTop=buildScroll;
 });
+let shortcutProfiles;
+function syncShortcuts(){
+ // Navigation changes the selection. Only a new snapshot replaces the profiles.
+ if(shortcutProfiles!==s.profiles){
+  const sorted=[...s.profiles].sort((a,b)=>collator.compare(a.name,b.name)||a.id.localeCompare(b.id));
+  shortcuts.innerHTML=sorted.map(p=>`<button class="shortcut" ${attr('open',p.id)} title="${esc(p.name)}">${cover(p)}<span class="truncate">${esc(p.name)}</span></button>`).join('');
+  shortcutProfiles=s.profiles;
+ }
+ const active=$('[aria-current]',shortcuts);
+ if(active?.dataset.key===s.detail)return;
+ active?.removeAttribute('aria-current');
+ if(s.detail)$('[data-key="'+CSS.escape(s.detail)+'"]',shortcuts)?.setAttribute('aria-current','page');
+}
 function chrome(){
  if(!$('#brand').childElementCount)$('#brand').innerHTML=logo+'<span>Minecraft</span>';
  $('#brand').dataset.do='home';
@@ -146,10 +169,10 @@ function chrome(){
  const route=({detail:'home'})[s.route]||s.route;
  const nav=$('#sections');
  if(!nav.childElementCount)nav.innerHTML=['home','discover','skins'].map(r=>
-  `<button ${attr(r)} aria-label="${routes[r][0]}">${ico(r==='home'?'triangle':routes[r][1])}<span>${routes[r][0]}</span><i class="nav-indicator" aria-hidden="true"></i></button>`).join('');
+  `<button ${attr(r)} aria-label="${routes[r][0]}">${ico(routes[r][1])}<span>${routes[r][0]}</span><i class="nav-indicator" aria-hidden="true"></i></button>`).join('');
  const previous=$('[aria-current]',nav),next=$('[data-do="'+route+'"]',nav);
  if(previous!==next){
-  const from=previous?.querySelector('.nav-indicator').getBoundingClientRect();
+  const from=indicatorBounds(previous?.querySelector('.nav-indicator'));
   previous?.removeAttribute('aria-current');
   next?.setAttribute('aria-current','page');
   moveIndicator(from,next?.querySelector('.nav-indicator'));
@@ -157,6 +180,7 @@ function chrome(){
  if(!$('#utilities').childElementCount)$('#utilities').innerHTML=btn('','download','downloads',undefined,'icon ghost',false,'Загрузки и операции')+
   btn('','settings','settings',undefined,'icon ghost',false,'Настройки');
  const settingsButton=$('#utilities [data-do=settings]');
+ settingsButton.disabled=!settingsReady;
  if(route==='settings')settingsButton.setAttribute('aria-current','page');
  else settingsButton.removeAttribute('aria-current');
  const person=$('#profile-button');
@@ -166,11 +190,10 @@ function chrome(){
  person.title=person.getAttribute('aria-label');
  $('#profile-tools').innerHTML=`<strong class="truncate">${esc(s.nickname)}</strong><div class="row">
   ${btn('Назад','left','back',undefined,'compact',!index)}${btn('Вперёд','right','forward',undefined,'compact',index===history.length-1)}</div>
-  ${btn('Профиль и настройки','settings','settings',undefined,'ghost compact')}
+  ${btn('Профиль и настройки','settings','settings',undefined,'ghost compact',!settingsReady)}
   ${btn('Игровое время','clock','statistics',undefined,'ghost compact')}
   ${btn('Создать сборку','plus','create',undefined,'ghost compact')}`;
- const shortcuts=[...s.profiles].sort((a,b)=>collator.compare(a.name,b.name)||a.id.localeCompare(b.id));
- $('.profile-builds').innerHTML=shortcuts.map(p=>`<button class="shortcut" ${attr('open',p.id)} ${current()?.id===p.id?'aria-current="page"':''} title="${esc(p.name)}">${cover(p)}<span class="truncate">${esc(p.name)}</span></button>`).join('');
+ syncShortcuts();
 }
 function lastPlayed(time){
  if(!time)return '';
@@ -191,25 +214,43 @@ function featuredInfo(p){
  if(!p.installed)parts.push('Требуется установка');
  return ico(p.loader)+parts.filter(Boolean).map(esc).join('<i aria-hidden="true"></i>');
 }
+function compareBuilds(a,b){
+ if(s.sort==='recent'){
+  const first=s.recent.indexOf(a.id),second=s.recent.indexOf(b.id);
+  if(first!==second)return first<0?1:second<0?-1:first-second;
+ }
+ return collator.compare(a.name,b.name);
+}
+function filterLibrary(){
+ const grid=$('#instances .instance-grid'),needle=fold(s.query.trim());
+ let found=false;
+ for(const card of grid.children){
+  const show=card.dataset.search.includes(needle);
+  if(card.hidden===show)card.hidden=!show;
+  if(show)found=true;
+ }
+ grid.hidden=!found;
+ $('#library-empty').hidden=found;
+}
 function libraryRows(){
- const needle=fold(s.query.trim()), recent=id=>s.recent.includes(id)?s.recent.indexOf(id):Infinity;
- const list=s.profiles.filter(p=>fold(`${p.name} ${p.edition}`).includes(needle))
-  .sort((a,b)=>(s.sort==='recent'&&recent(a.id)-recent(b.id))||collator.compare(a.name,b.name));
- if(!list.length) return empty('search','Сборки не найдены','Попробуй другое название, версию или загрузчик.');
- return `<div class="instance-grid${s.view==='list'?' list':''}">${list.map(p=>`<article data-build-context="${esc(p.id)}" class="surface instance${p.id===s.selected?' selected':''}">
+ const list=[...s.profiles].sort(compareBuilds);
+ return `<div class="instance-grid${s.view==='list'?' list':''}">${list.map(p=>`<article data-build-context="${esc(p.id)}" data-search="${esc(fold(p.name+' '+p.edition))}" class="surface instance${p.id===s.selected?' selected':''}">
    <button class="instance-title" ${attr('open',p.id)} title="${esc(p.name)}">${artwork.picture(p,true)}<span class="instance-label"><strong class="card-name">${esc(p.name)}</strong>
    <small class="truncate">${cover(p)}${esc(loaders[p.loader])} · ${esc(p.version)}</small></span></button>
+   ${slotItem(p)}
     ${btn('','more','buildMenu',p.id,'icon card-actions',false,'Действия · '+p.name)}
-   ${btn('','triangle','play',p.id,'icon subtle-play',false,`Запустить сборку «${p.name}»`)}</article>`).join('')}</div>`;
+   ${btn('','triangle','play',p.id,'icon subtle-play',false,`Запустить сборку «${p.name}»`)}</article>`).join('')}</div>
+   <div id="library-empty" hidden>${empty('search','Сборки не найдены','Попробуй другое название, версию или загрузчик.')}</div>`;
 }
+const featured=()=>by(s.recent[0])||selected()||s.profiles[0];
 function libraryFooter(){
  const footer=$('#library-footer');
- const h=by(s.recent[0])||selected()||s.profiles[0];
+ const h=featured();
  footer.hidden=s.route!=='home'||!h;
  footer.innerHTML=footer.hidden?'':`${btn('Игровое время','clock','statistics',undefined,'ghost compact')}${btn('Копии миров','box','backups',h.id,'ghost compact')}${btn('Корзина','trash','trash',undefined,'ghost compact')}<span class="build-number">Java Edition · ${esc(s.launcherUpdate?.current||'')}</span>`;
 }
 function home(){
- const h=by(s.recent[0])||selected()||s.profiles[0];
+ const h=featured();
  if(!h) return `<div class="empty-main"><div class="center"><div class="welcome-mark">${logo}</div>
   <h1>Добро пожаловать</h1><p>Твой Minecraft начинается с первой сборки.</p>${btn('Создать сборку','plus','create',undefined,'primary')}
   ${btn('Импортировать из архива','download','importBuild',undefined,'ghost')}
@@ -254,22 +295,25 @@ function detailBody(p){
    ${section('list','Состав сборки','<p>Версии, память и различия в списках модов.</p>'+foot(btn('Сравнить','sliders','compare',p.id,'',s.profiles.length<2),btn('Игровое время','clock','statistics')))}</div>`;
  return `<div class="stack settings-grid">${section('settings','Параметры сборки',`<div class="fields">${field('Название',input('profile-name',p.name,'maxlength="80"'))}
    ${field('Память, МБ',input('profile-memory',p.memory,`type="number" placeholder="${esc(s.memory)} (по умолчанию)"`))}</div>`+foot(btn('Сохранить','check','edit',p.id,'primary')))}
-   ${section('sliders','Оформление','<p>Обложка, иконка, цвет акцента и скриншоты из игры.</p>'+foot(btn('Оформление','sliders','coverEdit',p.id)))}
+   ${section('palette','Оформление','<p>Обложка, иконка, цвет акцента и скриншоты из игры.</p>'+foot(btn('Оформление','palette','coverEdit',p.id)))}
    ${section('cube','Java для сборки',`<p class="runtime-info">${esc(p.javaOverride??'Общая настройка')||'Автоматически'}</p>`+foot(btn('Выбрать Java','folder','javaList',p.id)))}
-   ${section('folder','Файлы и перенос','<p>Создай копию или экспортируй сборку с её настройками.</p>'+foot(btn('Копировать','box','copy',p.id),btn('Экспорт ZIP','download','exportBuild',p.id)))}
+   ${section('folder','Файлы и перенос','<p>Создай копию или экспортируй сборку с её настройками.</p>'+foot(btn('Копировать','copy','copy',p.id),btn('Экспорт ZIP','download','exportBuild',p.id)))}
    ${section('trash','Удаление сборки','<p>Сборка и её миры останутся в корзине до окончательного удаления.</p>'+foot(btn('Удалить сборку','close','delete',p.id,'danger')))}</div>`;
 }
 function settings(){
  const recommended=s.recommendedMemory?`<small class="muted">Рекомендуемый объём для этого ПК — ${new Intl.NumberFormat('ru').format(s.recommendedMemory)} МБ.</small>`:'';
- return `<section class="page settings-page">${head('Настройки','Параметры по умолчанию для Minecraft Java Edition')}<div class="stack settings-grid">
+ return `<section class="page settings-page">${head('Настройки','Параметры по умолчанию для Minecraft Java Edition')}${themePicker(s.theme)}<div class="stack settings-grid">
    ${section('sliders','Параметры игры',`<div class="fields">${field('Ник в игре',input('nickname',s.nickname,'maxlength="16"'))}
    ${field('Память по умолчанию, МБ',input('memory',s.memory,'type="number"')+recommended)}
   ${field('Java',`<div class="row">${input('java',s.java,'placeholder="Автоматический выбор"')}${btn('Выбрать','folder','pickJava')}${btn('Найти','search','javaList')}</div><small class="muted">Указанный путь используется для игры и загрузчика. Очисти поле для автоматического выбора.</small>`,true)}</div>`
    +checkbox('reduced-motion','Уменьшить анимации интерфейса',s.reduceMotion)+foot(btn('Сохранить настройки','check','saveSettings',undefined,'primary')))}
    ${updateSettings()}
-   ${section('box','Восстановление и перенос','<p>В JSON сохраняются ник, память, анимации и автообновление. Путь к Java и ключи скинов останутся на этом ПК.</p>'
+   ${section('box','Восстановление и перенос','<p>В JSON сохраняются ник, память, тема, анимации и автообновление. Путь к Java и ключи скинов останутся на этом ПК.</p>'
     +foot(btn('Экспорт настроек','download','exportPreferences'),btn('Импорт настроек','upload','importPreferences'),btn('Корзина сборок','box','trash'),btn('Копии миров','download','backups')))}
    ${section('folder','Версии и файлы','<p>Обнови список доступных версий игры и мод-загрузчиков.</p>'+foot(btn('Обновить список','refresh','versions'),btn('Папка лаунчера','folder','folder')))}
+   ${s.canCreatePortable?section('copy',s.portable?'Portable · переносная версия':'Переносная версия',
+     '<p>'+(s.portable?'Данные хранятся в папке data рядом с лаунчером. ':'')+'Скопируй лаунчер и выбранные сборки на другой диск или флешку.</p>'
+     +foot(btn('Создать переносную копию','copy','createPortable'))):''}
    </div></section>`;
 }
 const {updateSettings,updateFlow,skipUpdate,installUpdate,showUpdateRelease}=createUpdater({s, $, rpc, notify, dialog, updateDialog, section, foot, checkbox, btn, ico, esc});
@@ -277,8 +321,13 @@ const skinModels=[['default','Обычные руки'],['slim','Тонкие р
 const getLook=id=>s.appearance?.looks?.find(look=>look.id===id);
 const motionQuery=matchMedia('(prefers-reduced-motion: reduce)');
 const motionAllowed=()=>!document.documentElement.classList.contains('reduce-motion')&&!motionQuery.matches;
+function indicatorBounds(marker){
+ // Only the default theme renders sliding underline indicators.
+ if(marker&&!document.documentElement.dataset.theme&&motionAllowed())return marker.getBoundingClientRect();
+}
 function moveIndicator(from,marker){
- if(!from?.width||!marker||!motionAllowed())return;
+ if(!from?.width||!marker)return;
+ marker.getAnimations().forEach(animation=>animation.cancel());
  const to=marker.getBoundingClientRect();
  if(!to.width)return;
  marker.animate([
@@ -303,7 +352,7 @@ function skinInfo(look){
   <p>${look.model==='slim'?'Тонкие руки':'Обычные руки'}${look.cape?' · С плащом':''}</p></div>
   ${btn('Применить','check','skinEquip',look.id,'primary equip-look')}
    ${s.appearance.shared?`<small class="sync-note" role="status">${esc(s.appearance.needsConsent?'Скин и плащ можно опубликовать по игровому нику.':s.appearance.sync?'Не опубликовано. '+s.appearance.sync:'Общий сервис скинов · '+s.nickname)}</small>`:''}
-  ${look.custom?`<div class="look-actions">${btn('Редактировать','sliders','skinEdit',look.id,'compact')}${btn(look.cape?'Заменить плащ':'Добавить плащ','shirt','skinCape',look.id,'compact')}
+  ${look.custom?`<div class="look-actions">${btn('Редактировать','palette','skinEdit',look.id,'compact')}${btn(look.cape?'Заменить плащ':'Добавить плащ','shirt','skinCape',look.id,'compact')}
    ${look.cape?btn('Убрать плащ','close','skinNoCape',look.id,'compact'):''}${active?'':btn('Удалить','trash','skinDelete',look.id,'compact danger')}</div>`:
    `<div class="look-actions">${btn('Сохранить как свой','plus','skinCopy',look.id,'compact')}</div>`}`;
 }
@@ -323,7 +372,7 @@ function skinLayout(a){
  return ` <div class="skin-layout"><section class="surface skin-stage" aria-label="Предпросмотр скина">
   <div class="skin-scene"><div class="skin-stage-top"><span class="skin-nickname truncate" title="${esc(s.nickname)}">${esc(s.nickname)}</span><div class="row avatar-tools">
    <span id="walk-slot">${walkControl()}</span>${btn('','refresh','resetAvatar',undefined,'icon ghost',false,'Сбросить вид')}</div></div>
-   ${avatarViewport('avatar',getLook(s.look))}<p id="avatar-hint">Перетаскивай или используй стрелки · Масштаб колёсиком</p></div>
+   ${avatarViewport('avatar',getLook(s.look))}<p id="avatar-hint"><span>Вращай мышью или стрелками</span><span class="hint-divider"> · </span><span>Масштаб колёсиком</span></p></div>
   <div id="skin-info" class="skin-info">${skinInfo(getLook(s.look))}</div>
   ${!a.shared&&selected()?`<div class="skin-build">${checkbox('avatar-enabled','Использовать в выбранной сборке',a.enabled)}</div>`:''}
  </section><div class="skin-shelves"><section class="skin-shelf" aria-labelledby="saved-skins-title">
@@ -350,6 +399,7 @@ function render(animate=false){
  chrome();libraryFooter();
  main.classList.toggle('catalog-view',s.route==='discover');
  main.innerHTML=({home,discover,detail,settings,skins})[s.route]();
+ if(s.query&&$('#instances'))filterLibrary();
  const modHeader=$('.mods-controls',main);
  if(modHeader){
   modHeader.parentElement.classList.toggle('is-pinned',pinned);
@@ -373,7 +423,7 @@ async function switchBuildTab(key){
  const body=$('.detail-body',main),p=current();
  if(!body||!p)return;
  if(s.tab!==key){
-  const previous=$('.tabs button[aria-current=true] .tab-indicator',main)?.getBoundingClientRect();
+  const previous=indicatorBounds($('.tabs button[aria-current=true] .tab-indicator',main));
   closeSelect();modHeaderSize.disconnect();modList.clear();
   s.tab=key;
   for(const tab of main.querySelectorAll('.tabs [data-do=tab]')){
@@ -383,6 +433,7 @@ async function switchBuildTab(key){
   }
   // Keep the hero (including custom artwork and its slideshow), tabs and keyboard focus.
   body.innerHTML=detailBody(p);
+  if(motionAllowed())body.firstElementChild?.classList.add('view-enter');
   const controls=$('.mods-controls',body);
   if(controls)modHeaderSize.observe(controls);
   paintModRows();mountSelects(body);
@@ -521,7 +572,7 @@ function closeModal(confirmed=false){
  const cancel=cancelModal;cancelModal=null;dialog.close();if(cancel&&!confirmed) cancel();
  delete dialog.dataset.submitting;delete dialog.dataset.operationResult;paintCancel();
 }
-const pickFiles=createPicker({$,s,dialog,esc,field,input,search,loading,ico,fold,modal,closeModal,rpc,val});
+const pickFiles=createPicker({$,dialog,esc,field,input,search,loading,ico,fold,modal,closeModal,rpc,val});
 dialog.addEventListener('cancel',e=>{
  e.preventDefault();
  if(dialog.dataset.submitting){if(s.activity.operation&&!s.activity.cancelling)handle('cancelJob',s.activity.operation);}
@@ -552,7 +603,7 @@ async function confirmPlan(d,done,back,commit=args=>rpc('commit',args)){
    closeModal(true);const result=await commit(args);if(done)await done(result);
   }});
 }
-const {switchModVersion,bulkModUpdates}=createVersions({$,s,by,current,dialog,rpc,modal,closeModal,showModText,paintCancel,mountSelects,closeSelect,checkbox,field,select,esc,val,notify,reloadMods,confirmPlan,setModConflictJump,showConflictMod,reportError,lines,btn,ico});
+const {switchModVersion,bulkModUpdates}=createVersions({$,s,by,current,dialog,rpc,modal,closeModal,showModText,paintCancel,mountSelects,closeSelect,checkbox,field,select,esc,val,notify,reloadMods,confirmPlan,setModConflictJump,showConflictMod,reportError});
 async function create(modded=false){
  if(locked()) return;
  const data=await rpc('versions');
@@ -658,8 +709,8 @@ function openBuildMenu(key,anchor,x,y){
   ${mutate.has(action)?'data-lock':''} ${mutate.has(action)&&locked()?'disabled':''}>${ico(glyph)}<span>${esc(text)}</span></button>`;
  menu.innerHTML=`<div class="menu-caption">${cover(p)}<div><strong>${esc(p.name)}</strong><small>${esc(p.edition)}</small></div></div>
   ${item('Играть','triangle','play')}${s.skinService?item('Играть без сервиса скинов','shirt','playWithoutSkins'):''}
-  ${item('Открыть сборку','cube','open')}${item('Оформление','sliders','coverEdit')}${item('Открыть папку','folder','folder')}<hr>
-  ${item('Копировать сборку','box','copy')}${item('Экспорт ZIP','download','exportBuild')}<hr>${item('Удалить сборку','trash','delete',true)}`;
+  ${item('Открыть сборку','cube','open')}${item('Оформление','palette','coverEdit')}${item('Открыть папку','folder','folder')}<hr>
+  ${item('Копировать сборку','copy','copy')}${item('Экспорт ZIP','download','exportBuild')}<hr>${item('Удалить сборку','trash','delete',true)}`;
  menu.showPopover();
  positionMenu();
  menu.querySelector('[role=menuitem]:not(:disabled)')?.focus({preventScroll:true});
@@ -685,7 +736,7 @@ menu.addEventListener('keydown',e=>{
  items[next]?.focus({preventScroll:true});
  items[next]?.scrollIntoView({block:'nearest'});
 });
-const artwork=coverTools({by,esc,rpc,modal,closeModal,pickFiles,notify,refresh,dialog,motionAllowed,locked});
+const artwork=coverTools({by,esc,rpc,modal,closeModal,pickFiles,notify,refresh,dialog,motionAllowed,locked,featured});
 function discardStalePlan(plan,kind,identifier){
  if(matchesTarget(kind,identifier)&&!dialog.open&&!updateDialog.open)return false;
  if(plan?.token)rpc('cancel',{token:plan.token}).catch(()=>{});
@@ -720,8 +771,9 @@ const actions={
   if(s.view===key)return;
   s.view=key;
   for(const item of main.querySelectorAll('[data-do=view]'))item.setAttribute('aria-pressed',String(item.dataset.key===key));
-  $('#instances').innerHTML=libraryRows();artwork.sync();
-  $('#instances').firstElementChild.classList.add('view-enter');
+  const grid=$('#instances .instance-grid');
+  grid.classList.toggle('list',key==='list');
+  if(motionAllowed())grid.animate([{opacity:.78},{opacity:1}],{duration:165,easing:'ease-out'});
  },
  play:identifier=>launchBuild({identifier}),
  playWithoutSkins:identifier=>launchBuild({identifier,skin_service:false}),
@@ -805,6 +857,25 @@ const actions={
     {label:'Удалить навсегда',danger:true,inlineErrors:true,submit:async()=>{
       await rpc('purge_build',{identifier});closeModal(true);await actions.trash();
     }});
+ },
+ createPortable:async()=>{
+  const picked=await pickFiles('portable');
+  if(!picked)return;
+  const path=picked.paths[0];
+  modal('Создать переносную копию',`<div class="stack">
+   <p class="sync-note">${esc(path)}${path.endsWith('\\')?'':'\\'}MinecraftLauncher-Portable</p>
+   <p>В копию войдут сохранённые настройки, общие файлы всех версий игры, скачанная лаунчером Java, скины и плащи. Для внешней Java включится автоматический выбор.</p>
+   <p><strong>Только для личного использования.</strong> Копия содержит ключи публикации скинов. С ними можно менять скины от твоего имени. Не передавай эту папку другим.</p>
+   ${s.profiles.length?'<h3>Сборки с модами и мирами</h3>'+s.profiles.map((p,i)=>checkbox('portable-'+i,p.name+' · '+p.edition,true)).join(''):''}
+   </div>`,{icon:'copy',label:'Создать копию',inlineErrors:true,submit:async()=>{
+    const identifiers=s.profiles.filter((_,i)=>$('#portable-'+i,dialog).checked).map(p=>p.id);
+    const options=$('.modal-body',dialog);
+    options.inert=true;
+    let target;
+    try{target=await rpc('create_portable',{path,identifiers});}
+    finally{options.inert=false;}
+    modal('Переносная копия готова',`<p>Запусти MinecraftLauncher.exe из новой папки.</p><p class="sync-note">${esc(target)}</p>`,{icon:'check'});
+   }});
  },
  exportPreferences:async()=>{
   const picked=await pickFiles('prefs_export',{filename:'launcher-settings.json'});
@@ -906,13 +977,14 @@ document.addEventListener('input',e=>{
   // Preserve the viewport while narrowing a scrolled library, including an empty result.
   const page=x.closest('.play-page');
   page.style.minHeight=s.query&&main.scrollTop?main.clientHeight+main.scrollTop+'px':'';
-  $('#instances').innerHTML=libraryRows();artwork.sync();
+  filterLibrary();
  }
  if(x.id==='mod-search'){s.modQuery=x.value;modList.search(s.mods?.length,filterModRows);}
  if(x.id==='catalog-search')queueSearch(x.value);
 });
 document.addEventListener('change',e=>{
  const x=e.target;
+ if(x.name==='launcher-theme')saveTheme(x,s,rpc,artwork.sync).catch(reportError);
  if(x.id==='mod-filter'||x.id==='mod-sort'){
   s.modFilter=val('mod-filter');s.modSort=val('mod-sort');filterModRows();
  }
@@ -928,7 +1000,11 @@ document.addEventListener('change',e=>{
   for(const id of ['catalog-category','catalog-sort'])$('#'+id).disabled=x.value==='installed';
   handle('search');
  }
- if(x.id==='library-sort'){s.sort=x.value;$('#instances').innerHTML=libraryRows();artwork.sync();}
+ if(x.id==='library-sort'){
+  s.sort=x.value;
+  const grid=$('#instances .instance-grid');
+  grid.replaceChildren(...[...grid.children].sort((a,b)=>compareBuilds(by(a.dataset.buildContext),by(b.dataset.buildContext))));
+ }
  if(x.id==='reduced-motion')document.documentElement.classList.toggle('reduce-motion',x.checked);
  if(x.id==='auto-update'){
   x.disabled=true;

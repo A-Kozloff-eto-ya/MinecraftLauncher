@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="208" viewBox="0 0 64 208" shape-rendering="crispEdges">
+  <!-- Twelve steps, with the first pose repeated at the end. -->
+  <defs>
+    <g id="feather">
+      <path fill="#221d28" d="M1 13h1v-1h1v-2h1V7h1V6h1V5h1V4h1V3h2V2h2V1h3v5h-1v2h-1v1h-1v1h-1v1H9v1H6v1H5v1H4v1H1Z"/>
+      <path fill="#e69f4c" d="M2 13h1v-1h1v-1h1V9h1V7h1V6h1V5h2V4h1V3h2V2h1v3h-1v2h-1v1h-1v1h-1v1H8v1H6v1H5v1H4v1H2Z"/>
+      <path fill="#fff3cf" d="M5 10V7h1V6h1V5h1V4h2V3h2V2h2v1h-1v1h-1v1h-2v1H9v1H8v1H7v1H6v1Z"/>
+      <path fill="#ffce71" d="M6 11v-1h2V9h2V8h2V7h1V6h1v1h-1v1h-1v1h-1v1H9v1Z"/>
+      <path fill="#81432e" d="M3 13v-1h1v-1h1v-1h1V9h1V8h1V7h1V6h1V5h1V4h1v2h-1v1h-1v1H9v1H8v1H7v1H6v1H5v1Z"/>
+      <path fill="#fff" d="M7 6h1V5h2v1H8v1H7Z"/>
+    </g>
+    <g id="anvil">
+      <path fill="#11182c" d="M0 3h15v5h-2v1h-2v2h2v1h1v3H3v-3h1v-1h2V9H4V8H2V7H1V6H0Z"/>
+      <path fill="#9eb4c7" d="M1 4h13v3h-2v1h-2v4h2v1h1v1H4v-1h1v-1h2V8H5V7H3V6H2V5H1Z"/>
+      <path fill="#edf8fc" d="M1 4h13v1H1ZM5 12h7v1H5Z"/>
+      <path fill="#637894" d="M4 6h10v1h-2v1H9v3H7V8H5V7H4ZM4 13h9v1H4Z"/>
+      <path fill="#dbeaf1" d="M5 5h1v1H5Zm4 4h1v2H9Z"/>
+    </g>
+    <g id="spark">
+      <path fill="#191534" d="M1 6h14v4h-3v1h-2v1h3v3H3v-3h3v-1H4v-1H2V9H1Z"/>
+      <path fill="#9875e4" d="M2 7h12v2h-3v1H9v3h3v1H4v-1h3v-3H5V9H3V8H2Z"/>
+      <path fill="#dacaff" d="M2 7h12v1H2Zm2 6h8v1H4Z"/>
+      <path fill="#c69cff" d="M7 0h2v2h2v2H9v2H7V4H5V2h2Zm5 4h2v1h-2ZM2 2h1v2H2Z"/>
+      <path fill="#fff" d="M7 2h2v2H7Z"/>
+    </g>
+    <g id="cube">
+      <path fill="#152720" d="M1 2h14v13H1Z"/>
+      <path fill="#955d3a" d="M2 3h12v11H2Z"/>
+      <path fill="#714332" d="M2 9h2v2H2Zm5 3h3v2H7Zm4-4h3v6h-3Z"/>
+      <path fill="#bb8254" d="M4 12h2v1H4Zm3-3h2v2H7Z"/>
+      <path fill="#68b741" d="M2 3h12v4h-2v1h-2V6H8v2H6V7H4v2H2Z"/>
+      <path fill="#adeb62" d="M2 3h12v1H2Zm1 2h2v1H3Zm5-1h2v1H8Z"/>
+      <path fill="#448343" d="M11 5h3v2h-2v1h-1Z"/>
+    </g>
+  </defs>
+  <g id="feather-frames">
+    <g transform="translate(0 0)"><use href="#feather"/></g>
+    <g transform="translate(0 16)"><path fill="#191c35" d="M1 14h1v1H1Z"/><use href="#feather" transform="translate(0.8 0.5) scale(0.958)"/></g>
+    <g transform="translate(0 32)"><path fill="#191c35" d="M1 14h2v1H1Z"/><use href="#feather" transform="translate(1.6 1) scale(0.916)"/></g>
+    <g transform="translate(0 48)"><path fill="#191c35" d="M1 14h3v1H1Z"/><use href="#feather" transform="translate(2.4000000000000004 1.5) scale(0.874)"/></g>
+    <g transform="translate(0 64)"><path fill="#191c35" d="M1 14h4v1H1Z"/><use href="#feather" transform="translate(3.2 2) scale(0.832)"/></g>
+    <g transform="translate(0 80)"><path fill="#191c35" d="M1 14h5v1H1Z"/><use href="#feather" transform="translate(4 2.5) scale(0.79)"/></g>
+    <g transform="translate(0 96)"><path fill="#191c35" d="M1 14h6v1H1Z"/><use href="#feather" transform="translate(4.800000000000001 3) scale(0.748)"/></g>
+    <g transform="translate(0 112)"><path fill="#191c35" d="M1 14h7v1H1Z"/><use href="#feather" transform="translate(5.6000000000000005 3.5) scale(0.706)"/></g>
+    <g transform="translate(0 128)"><path fill="#191c35" d="M1 14h8v1H1Z"/><use href="#feather" transform="translate(6.4 4) scale(0.6639999999999999)"/></g>
+    <g transform="translate(0 144)"><path fill="#191c35" d="M1 14h7v1H1Z"/><use href="#feather" transform="translate(5.6000000000000005 3.5) scale(0.706)"/></g>
+    <g transform="translate(0 160)"><path fill="#191c35" d="M1 14h5v1H1Z"/><use href="#feather" transform="translate(4 2.5) scale(0.79)"/></g>
+    <g transform="translate(0 176)"><path fill="#191c35" d="M1 14h2v1H1Z"/><use href="#feather" transform="translate(1.6 1) scale(0.916)"/></g>
+    <g transform="translate(0 192)"><use href="#feather"/></g>
+  </g>
+  <g id="anvil-frames" transform="translate(16 0)">
+    <g transform="translate(0 0)"><use href="#anvil"/></g>
+    <g transform="translate(0 16)"><use href="#anvil"/><path fill="#ffac34" d="M5 5h2v1h-2Z"/></g>
+    <g transform="translate(0 32)"><use href="#anvil"/><path fill="#fffba5" d="M6 5h2v1h-2Z"/></g>
+    <g transform="translate(0 48)"><use href="#anvil"/><path fill="#ffac34" d="M7 5h2v1h-2Z"/><path fill="#ffb537" d="M6 1h2v1h-2ZM10 1h1v1h-1Z"/></g>
+    <g transform="translate(0 64)"><use href="#anvil"/><path fill="#fffba5" d="M8 5h2v1h-2Z"/><path fill="#ffb537" d="M5 0h2v1h-2ZM11 0h1v1h-1Z"/></g>
+    <g transform="translate(0 80)"><use href="#anvil"/><path fill="#ffac34" d="M9 5h2v1h-2Z"/></g>
+    <g transform="translate(0 96)"><use href="#anvil"/><path fill="#fffba5" d="M10 5h2v1h-2Z"/></g>
+    <g transform="translate(0 112)"><use href="#anvil"/><path fill="#ffac34" d="M11 5h2v1h-2Z"/></g>
+    <g transform="translate(0 128)"><use href="#anvil"/><path fill="#fffba5" d="M12 5h2v1h-2Z"/></g>
+    <g transform="translate(0 144)"><use href="#anvil"/></g>
+    <g transform="translate(0 160)"><use href="#anvil"/></g>
+    <g transform="translate(0 176)"><use href="#anvil"/></g>
+    <g transform="translate(0 192)"><use href="#anvil"/></g>
+  </g>
+  <g id="spark-frames" transform="translate(32 0)">
+    <g transform="translate(0 0)"><use href="#spark"/></g>
+    <g transform="translate(0 16)"><use href="#spark"/><path fill="#f2dcff" d="M4 8h2v1h-2ZM3 1h1v1h-1Z"/></g>
+    <g transform="translate(0 32)"><use href="#spark"/><path fill="#f2dcff" d="M5 8h2v1h-2ZM4 2h1v1h-1Z"/></g>
+    <g transform="translate(0 48)"><use href="#spark"/><path fill="#fff" d="M7 0h2v6H7ZM5 2h6v2H5Z"/><path fill="#f2dcff" d="M6 8h2v1h-2ZM5 3h1v1h-1Z"/></g>
+    <g transform="translate(0 64)"><use href="#spark"/><path fill="#fff" d="M7 0h2v6H7ZM5 2h6v2H5Z"/><path fill="#f2dcff" d="M7 8h2v1h-2ZM6 0h1v1h-1Z"/></g>
+    <g transform="translate(0 80)"><use href="#spark"/><path fill="#f2dcff" d="M8 8h2v1h-2ZM7 1h1v1h-1Z"/></g>
+    <g transform="translate(0 96)"><use href="#spark"/><path fill="#f2dcff" d="M9 8h2v1h-2ZM8 2h1v1h-1Z"/></g>
+    <g transform="translate(0 112)"><use href="#spark"/><path fill="#f2dcff" d="M10 8h2v1h-2ZM9 3h1v1h-1Z"/></g>
+    <g transform="translate(0 128)"><use href="#spark"/><path fill="#f2dcff" d="M11 8h2v1h-2ZM10 0h1v1h-1Z"/></g>
+    <g transform="translate(0 144)"><use href="#spark"/><path fill="#fff" d="M7 0h2v6H7ZM5 2h6v2H5Z"/></g>
+    <g transform="translate(0 160)"><use href="#spark"/></g>
+    <g transform="translate(0 176)"><use href="#spark"/></g>
+    <g transform="translate(0 192)"><use href="#spark"/></g>
+  </g>
+  <g id="cube-frames" transform="translate(48 0)">
+    <g transform="translate(0 0)"><use href="#cube"/></g>
+    <g transform="translate(0 16)"><use href="#cube"/><path fill="#a5f264" d="M3 3h2v2h-2Z"/></g>
+    <g transform="translate(0 32)"><use href="#cube"/><path fill="#a5f264" d="M4 3h2v2h-2Z"/></g>
+    <g transform="translate(0 48)"><use href="#cube"/><path fill="#a5f264" d="M5 3h2v2h-2Z"/><path fill="#54ab36" d="M6 3h1V1H6ZM7 2h2v1H7Z"/></g>
+    <g transform="translate(0 64)"><use href="#cube"/><path fill="#a5f264" d="M6 3h2v2h-2Z"/><path fill="#54ab36" d="M6 3h1V1H6ZM7 2h2v1H7Z"/><path fill="#adf461" d="M4 0h2v2H5V1H4ZM8 1h2v1H8Z"/></g>
+    <g transform="translate(0 80)"><use href="#cube"/><path fill="#a5f264" d="M7 3h2v2h-2Z"/><path fill="#54ab36" d="M6 3h1V1H6ZM7 2h2v1H7Z"/><path fill="#adf461" d="M4 0h2v2H5V1H4ZM8 1h2v1H8Z"/></g>
+    <g transform="translate(0 96)"><use href="#cube"/><path fill="#a5f264" d="M8 3h2v2h-2Z"/><path fill="#54ab36" d="M6 3h1V1H6ZM7 2h2v1H7Z"/><path fill="#adf461" d="M4 0h2v2H5V1H4ZM8 1h2v1H8Z"/></g>
+    <g transform="translate(0 112)"><use href="#cube"/><path fill="#a5f264" d="M9 3h2v2h-2Z"/><path fill="#54ab36" d="M6 3h1V1H6ZM7 2h2v1H7Z"/><path fill="#adf461" d="M4 0h2v2H5V1H4ZM8 1h2v1H8Z"/></g>
+    <g transform="translate(0 128)"><use href="#cube"/><path fill="#a5f264" d="M10 3h2v2h-2Z"/><path fill="#54ab36" d="M6 3h1V1H6ZM7 2h2v1H7Z"/></g>
+    <g transform="translate(0 144)"><use href="#cube"/><path fill="#a5f264" d="M11 3h2v2h-2Z"/></g>
+    <g transform="translate(0 160)"><use href="#cube"/></g>
+    <g transform="translate(0 176)"><use href="#cube"/></g>
+    <g transform="translate(0 192)"><use href="#cube"/></g>
+  </g>
+</svg>

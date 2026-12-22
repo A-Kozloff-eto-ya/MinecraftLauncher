@@ -47,7 +47,7 @@ const server=require('./browser.cjs').uiServer();
    let installProject;
    const activeSearches=new Map();
    window.activityCalls=0;
-   window.avatarAssetCalls=0;window.legacyAvatarCalls=0;
+   window.avatarAssetCalls=0;
    window.catalogOffsets=[];
    window.fixture=()=>{state.profiles=[...profiles];state.selected=profiles[0].id;state.recent=[profiles[0].id];};
    window.fillProfiles=()=>{state.profiles=[...profiles,...Array.from({length:16},(_,i)=>({
@@ -102,7 +102,6 @@ const server=require('./browser.cjs').uiServer();
      import_build:()=>({token:"archive-fixture",title:"Импортировать сборку",name:"Архив сборки",lines:["Модов: 2"],label:"Импортировать"}),
      settings:()=>{state.nickname=args.nickname;state.memory=args.memory;state.java=args.java;state.reduceMotion=args.reduce_motion;},
      appearance:()=>({looks:looks.map(look=>({thumbnail:avatarImage,...look})),active:activeLook,shared:false}),
-     avatar:()=>{window.legacyAvatarCalls++;return avatarImage;},
      avatar_textures:()=>{
       window.avatarAssetCalls++;window.previewLook=args.look;window.previewModel=args.model;
       const source=skinGallery?.textures?.[args.look]||skinGallery?.textures?.['game-noor'];
@@ -242,12 +241,14 @@ const server=require('./browser.cjs').uiServer();
   const buildMenu=page.getByRole('group',{name:'Сборки',exact:true});
   const shortcuts=()=>buildMenu.locator('.shortcut').evaluateAll(nodes=>nodes.map(node=>node.dataset.key));
   const originalShortcuts=await shortcuts();
+  const firstShortcut=await buildMenu.locator('.shortcut').first().elementHandle();
   assert.equal(originalShortcuts.length,fixtures.length);
   await buildMenu.getByRole('button',{name:'Мастерская Create',exact:true}).click();
   await page.getByRole('heading',{name:'Мастерская Create',exact:true}).waitFor();
   await showProfiles();
   assert.deepEqual(await shortcuts(),originalShortcuts);
   assert.equal(await buildMenu.locator('[aria-current="page"]').getAttribute('data-key'),'create');
+  assert(await firstShortcut.evaluate(el=>el.isConnected),'Navigation rebuilt the profile menu');
   await page.getByRole('button',{name:'Назад',exact:true}).click();
   await page.getByRole('heading',{name:'Мои сборки'}).waitFor();
   await showProfiles();
@@ -270,11 +271,12 @@ const server=require('./browser.cjs').uiServer();
   await checkLayout(860);
   await page.screenshot({path:"build/ui-tests/library-small.png"});
   await page.setViewportSize({width:1280,height:800});
+  const firstCard=await page.locator('.instance').first().elementHandle();
   await page.locator("#library-search").fill("create");
-  assert.equal(await page.locator(".instance").count(),1);
+  assert.equal(await page.locator(".instance:visible").count(),1);
   await page.locator("#library-search").fill("зеленый");
-  assert.equal(await page.locator(".instance").count(),1);
-  await page.locator(".instance-title").click({button:"right"});
+  assert.equal(await page.locator(".instance:visible").count(),1);
+  await page.locator(".instance-title:visible").click({button:"right"});
   const menu=page.getByRole("menu",{name:"Действия со сборкой"});
   await menu.waitFor();
   assert(await menu.evaluate(el=>el.scrollWidth===el.clientWidth));
@@ -285,6 +287,7 @@ const server=require('./browser.cjs').uiServer();
   await page.locator("#library-search").fill("");
   await page.getByRole("button",{name:"Список",exact:true}).click();
   assert.equal(await page.locator(".instance-grid.list").count(),1);
+  assert(await firstCard.evaluate(el=>el.isConnected),'Search or view change rebuilt the cards');
   await page.locator(".instance-title").first().click({button:"right"});
   const beforeBusy=await page.locator('#main').boundingBox();
   await menu.getByRole('menuitem',{name:'Играть без сервиса скинов'}).click();
@@ -424,6 +427,12 @@ const server=require('./browser.cjs').uiServer();
   await avatar.waitFor();
   await page.getByRole("heading",{name:"Мои скины"}).waitFor();
   await page.waitForFunction(()=>document.querySelector('#avatar')?.dataset.visible==='true');
+  const checkSkinLayout=async()=>{
+   const overflow=await page.locator('#main, .skin-shelves').evaluateAll(nodes=>
+    nodes.map(el=>el.scrollHeight-el.clientHeight));
+   assert.deepEqual(overflow,[0,0],"The character page and standard skins should fit the window");
+  };
+  await checkSkinLayout();
   const frames=await avatar.evaluate(el=>{
    const leg=el.querySelector('.voxel-leg-left');
    return {name:getComputedStyle(leg).animationName,state:getComputedStyle(leg).animationPlayState,
@@ -442,14 +451,16 @@ const server=require('./browser.cjs').uiServer();
   await page.mouse.up();
   assert.notEqual(await angle(),originalAngle);
   const draggedAngle=await angle();
+  const cameraDuration=()=>avatar.locator('.voxel-camera').evaluate(el=>parseFloat(getComputedStyle(el).transitionDuration));
+  assert.equal(await cameraDuration(),0,'Dragging must track the pointer directly');
   await avatar.press('ArrowRight');
   await page.waitForFunction(previous=>document.querySelector('#avatar .voxel-camera').style.transform!==previous,draggedAngle);
+  assert(await cameraDuration()>0,'Keyboard rotation should be interpolated');
   const zoom=await avatar.locator('.voxel-zoom').evaluate(el=>el.style.transform);
   await avatar.hover();
   await page.mouse.wheel(0,-95);
   await page.waitForFunction(previous=>document.querySelector('#avatar .voxel-zoom').style.transform!==previous,zoom);
   assert.equal(await page.evaluate(()=>window.avatarAssetCalls),initialCalls);
-  assert.equal(await page.evaluate(()=>window.legacyAvatarCalls),0);
   await page.getByRole('button',{name:'Пауза',exact:true}).click();
   assert.equal(await avatar.locator('.voxel-leg-left').evaluate(el=>getComputedStyle(el).animationName),'none');
   await page.getByRole('button',{name:'Сбросить вид'}).click();
@@ -459,6 +470,7 @@ const server=require('./browser.cjs').uiServer();
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.getByRole('button',{name:'Ходьба',exact:true}).waitFor();
   assert(await page.getByRole('button',{name:'Ходьба',exact:true}).isDisabled());
+  assert.equal(await cameraDuration(),0);
   await page.emulateMedia({reducedMotion:'no-preference'});
   const alex=page.locator('[data-do="skinPreview"][data-key="game-alex"]');
   await alex.press("Space");
@@ -490,9 +502,20 @@ const server=require('./browser.cjs').uiServer();
   await page.locator('[data-do="skinPreview"][data-key="forest"]').waitFor({state:"detached"});
   assert.equal(await page.locator(".current-look").getAttribute("data-key"),"uploaded");
   await page.setViewportSize({width:860,height:600});
+  await checkSkinLayout();
   assert(await page.locator(".skin-layout").evaluate(el=>el.scrollWidth===el.clientWidth));
   assert((await page.getByRole("button",{name:"Применить",exact:true}).boundingBox()).y+40<600);
   await page.screenshot({path:"build/ui-tests/skin-selector-compact.png",animations:"disabled"});
+  assert(await page.locator(".skin-shelves").evaluate(list=>{
+   const preview=document.querySelector('#avatar'), top=preview.getBoundingClientRect().top;
+   const grid=list.querySelector('.skin-grid');
+   const tile=grid.querySelector('[data-do=skinPreview]');
+   grid.append(...Array.from({length:32},()=>tile.cloneNode(true)));
+   const last=list.querySelector('.skin-shelf:last-child .skin-tile:last-child');
+   last.scrollIntoView({block:'nearest',behavior:'instant'});
+   return list.scrollTop>0 && last.getBoundingClientRect().bottom<=list.getBoundingClientRect().bottom+1
+    && preview.getBoundingClientRect().top===top && document.querySelector('#main').scrollTop===0;
+  }),"A long collection should scroll independently of the character preview");
   await page.getByRole("button",{name:"Играть",exact:true}).first().click();
   await page.getByRole("heading",{name:"Мои сборки"}).waitFor();
   assert(await page.evaluate(()=>document.querySelector('.main').scrollWidth<=document.querySelector('.main').clientWidth));

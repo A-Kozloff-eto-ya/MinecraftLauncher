@@ -17,8 +17,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import metadata_store
+import portable
 from appearance import AppearanceStore
-from desktop_appearance import AppearanceCommands, SKIN_ERRORS, preview_surfaces
+from desktop_appearance import AppearanceCommands, SKIN_ERRORS
 from desktop_catalog import PackCatalog
 from desktop_covers import Covers, CoverCommands, cover_summary
 from desktop_tools import BuildTools
@@ -27,18 +28,23 @@ from worlds import world_compatibility
 from build_archives import export_build, import_build, inspect_build
 from build_profiles import BuildStore
 from game_diagnostics import diagnose, diagnose_game
-from desktop_files import browse, destination, open_file, places, save_target
+from desktop_files import browse, destination, directory, open_file, places, save_target
 from launcher_core import Game, LauncherError, Modrinth, read_json, write_json
-from launcher_update import LauncherUpdater, RELEASES_URL, installation_running, installed_directory
+from launcher_update import LauncherUpdater, RELEASES_URL, apply_portable_update, installation_running, installed_directory
 from desktop_mods import ModCommands
 from mod_versioning import ModVersionChanges
 from operation import Operation, OperationCancelled, checkpoint, finish_operation, operation_context
 from skin_library import SkinLibrary
-from preferences import export_preferences, import_preferences
+from preferences import THEMES, export_preferences, import_preferences, launcher_theme
 
 PROJECT = Path(__file__).resolve().parent
 WINDOW_ICON = PROJECT / "assets" / "launcher.ico"
-DATA_DIR = Path(os.environ["LOCALAPPDATA"]) / "MinecraftLauncher" if getattr(sys, "frozen", False) else PROJECT / "data"
+PORTABLE = portable.portable_root()
+DATA_DIR = PROJECT / "data"
+if PORTABLE:
+    DATA_DIR = PORTABLE / "data"
+elif getattr(sys, "frozen", False):
+    DATA_DIR = Path(os.environ["LOCALAPPDATA"]) / "MinecraftLauncher"
 
 
 def memory_mib():
@@ -57,7 +63,7 @@ def recommended_memory(total):
 class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCommands):
     def __init__(self, base: Path, service_config=PROJECT / "skin-service.json"):
         self.base = base
-        self.updater = LauncherUpdater(base, installed_directory())
+        self.updater = LauncherUpdater(base, PORTABLE or installed_directory(), portable_mode=bool(PORTABLE))
         self.update_closing = False
         self.game = Game(base)
         self.store = BuildStore(base)
@@ -84,6 +90,8 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
         overrides = self.settings.get("build_java")
         if not isinstance(overrides, dict) or not all(isinstance(v, str) for v in overrides.values()):
             self.settings["build_java"] = {}
+        if PORTABLE:
+            self.settings = portable.java_settings(self.settings, base, loading=True)
         self.profiles = {item.id: item for item in self.store.scan()}
         self.recovered = []
         for item in self.profiles.values():
@@ -147,7 +155,8 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
         return profile
 
     def _save(self, **changes):
-        write_json(self.settings_path, self.settings | changes)
+        settings = self.settings | changes
+        write_json(self.settings_path, portable.java_settings(settings, self.base) if PORTABLE else settings)
         self.settings.update(changes)
 
     def _status(self, message):
@@ -362,6 +371,8 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
             "java": self.settings["java_path"], "selected": self.settings.get("selected_build"),
             "physicalMemory": self.physical_memory, "recommendedMemory": recommended_memory(self.physical_memory),
             "reduceMotion": bool(self.settings.get("reduce_motion")),
+            "theme": launcher_theme(self.settings),
+            "portable": bool(PORTABLE), "canCreatePortable": bool(getattr(sys, "frozen", False)),
             "autoUpdate": bool(self.settings.get("auto_update", True)),
             "launcherUpdate": self.updater.snapshot(),
             "skinService": bool(self.appearance.shared_source),
@@ -453,7 +464,7 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
                 logging.exception("Could not start launcher installer")
                 self.update_closing = False
                 self.updater.reset_install()
-                raise LauncherError("Не удалось запустить установщик. Проверь launcher.log или повтори вручную.") from None
+                raise LauncherError("Не удалось запустить обновление. Проверь launcher.log или повтори вручную.") from None
             self.window.destroy()
         finally:
             self.gate.release()
@@ -473,6 +484,12 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
             return self._changes(self.store.save(replace(profile, name=self.store.build_name(name), memory=limit)))
         return self._job("Сохраняю настройки сборки…", change)
 
+    def _cmd_theme(self, theme):
+        if not isinstance(theme, str) or theme not in THEMES:
+            raise LauncherError("Неизвестная тема лаунчера.")
+        self._job("Сохраняю тему…", lambda: self._save(theme=theme), allow_running=True)
+        return theme
+
     def _cmd_settings(self, nickname, memory, java="", reduce_motion=None):
         def save():
             ram = int(memory)
@@ -483,6 +500,22 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
                 changes["reduce_motion"] = bool(reduce_motion)
             self._save(**changes)
         return self._job("Сохраняю настройки…", save)
+
+    def _cmd_create_portable(self, path, identifiers):
+        if not getattr(sys, "frozen", False):
+            raise LauncherError("Создать переносную копию можно из собранного лаунчера.")
+        if not path or not isinstance(identifiers, list):
+            raise LauncherError("Выбери папку для копии.")
+
+        def copy():
+            profiles = [self._profile(key) for key in dict.fromkeys(identifiers)]
+            try:
+                return portable.create_copy(Path(sys.executable).parent, self.base, self.settings,
+                                            profiles, directory(path), self._callbacks())
+            except OSError as exc:
+                raise LauncherError(f"Не удалось создать копию. Проверь доступ к папке и место на диске. {exc}") from exc
+
+        return self._job("Создаю переносную копию…", copy, cancellable=True)
 
     def _cmd_export_preferences(self, path, overwrite=False):
         target = destination("prefs_export", path, overwrite)
@@ -495,14 +528,13 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
 
         def apply(_):
             finish_operation()
-            updated = self.settings | prefs
-            write_json(self.settings_path, updated)
-            self.settings = updated
+            self._save(**prefs)
 
         return self._confirm(apply, title="Восстановить настройки", label="Восстановить", lines=[
             f"Ник — {prefs['nickname']}", f"Память — {prefs['memory']} МБ",
             "Автообновление " + ("включено" if prefs["auto_update"] else "выключено"),
             "Анимации " + ("сокращены" if prefs["reduce_motion"] else "включены"),
+            *([f"Тема — {THEMES[prefs['theme']]}"] if "theme" in prefs else []),
             "Сборки, скины и путь к Java останутся без изменений.",
         ])
 
@@ -742,6 +774,18 @@ def prepare_webview():
     edgechromium.WebView2 = DeferredWebView
 
 
+def fit_work_area(window):
+    """Clamp the startup size after WinForms has scaled it to the monitor DPI."""
+    from System.Windows.Forms import Cursor, Screen
+
+    form = window.native
+    area = Screen.FromPoint(Cursor.Position).WorkingArea
+    if form.Width > area.Width:
+        form.Width = area.Width
+    if form.Height > area.Height:
+        form.Height = area.Height
+
+
 class WebViewStartup(logging.Handler):
     """pywebview logs asynchronous controller failures instead of raising them."""
     def __init__(self, window):
@@ -755,32 +799,36 @@ class WebViewStartup(logging.Handler):
             threading.Thread(target=self.window.destroy, daemon=True).start()
 
 
-def offer_legacy(data_dir):
-    choice = windll.user32.MessageBoxW(
-        None, "Не удалось запустить WebView2. Подробности записаны в launcher.log. "
-              "Открыть классический интерфейс? Основные функции и сборки будут доступны, "
-              "но часть новых инструментов есть только в основном окне.",
-        "Minecraft Launcher", 0x24)
-    if choice == 6:
-        from app import main as legacy
-        legacy(data_dir)
+def webview_error(data_dir):
+    windll.user32.MessageBoxW(
+        None, "Не удалось запустить интерфейс лаунчера. Установи или восстанови "
+              "Microsoft Edge WebView2 Runtime и запусти лаунчер снова.\n\n"
+              f"Журнал ошибок — {data_dir / 'launcher.log'}",
+        "Minecraft Launcher", 0x10)
 
 
 def main(data_dir=DATA_DIR):
     import webview
     from webview.dom import DOMEventHandler
 
+    if PORTABLE:
+        try:
+            portable.check_writable(PORTABLE)
+        except OSError:
+            windll.user32.MessageBoxW(None, "Не удаётся записать данные Portable. Распакуй лаунчер "
+                                      "в папку с правом записи и запусти снова.", "Minecraft Launcher", 0x10)
+            return
     data_dir.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(handlers=[RotatingFileHandler(data_dir / "launcher.log", maxBytes=2 * 1024**2,
                                                      backupCount=3, encoding="utf-8", delay=True)],
                         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    if installed_directory() and installation_running(data_dir):
+    if (PORTABLE or installed_directory()) and installation_running(data_dir):
         return
     try:
         prepare_webview()
     except (ImportError, OSError, RuntimeError):
         logging.exception("Could not load WebView2")
-        return offer_legacy(data_dir)
+        return webview_error(data_dir)
     with (data_dir / ".launcher.lock").open("a+b") as lock:
         try:
             lock.seek(0)
@@ -798,15 +846,16 @@ def main(data_dir=DATA_DIR):
             notice.expose(close_notice)
             webview.start(gui="edgechromium", icon=str(WINDOW_ICON))
             return
-        if installed_directory() and installation_running(data_dir):
+        if (PORTABLE or installed_directory()) and installation_running(data_dir):
             return
         desktop = Desktop(data_dir)
         desktop.window = webview.create_window(
             "Minecraft Launcher", str(PROJECT / "desktop_ui" / "index.html"),
-            width=1280, height=800, min_size=(860, 600), frameless=True, easy_drag=False,
+            width=1280, height=840, min_size=(860, 600), frameless=True, easy_drag=False,
             background_color="#17181b", text_select=True,
         )
         desktop.window.expose(desktop.invoke)
+        desktop.window.events.before_show += fit_work_area
         desktop.window.events.closing += desktop._can_close
 
         def drop(event):
@@ -831,9 +880,11 @@ def main(data_dir=DATA_DIR):
             logger.removeHandler(startup)
             desktop._discard()
     if startup.failed.is_set():
-        logging.error("WebView2 initialization failed. Offering classic interface.")
-        offer_legacy(data_dir)
+        webview_error(data_dir)
 
 
 if __name__ == "__main__":
-    main()
+    if PORTABLE and len(sys.argv) == 3 and sys.argv[1] == "--apply-portable-update":
+        apply_portable_update(PORTABLE, int(sys.argv[2]))
+    else:
+        main()

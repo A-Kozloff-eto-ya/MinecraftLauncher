@@ -58,9 +58,15 @@ with tempfile.TemporaryDirectory() as tmp:
     with Image.open(BytesIO(inspect_mod_file(path).icon)) as icon:
         assert icon.size == (64, 64)
     from base64 import b64decode
-    with Image.open(BytesIO(b64decode(app._cmd_avatar(moving=True).split(",", 1)[1]))) as avatar:
-        assert avatar.size == (208, 240)
-    before = desktop.preview_surfaces.cache_info().hits
-    app._cmd_avatar(yaw=0.1)
-    assert desktop.preview_surfaces.cache_info().hits > before
-print(f"Performance checks OK: {peak} concurrent downloads, isolated socket timeouts, reduced textures, cached mesh, and preserved RAM preferences.")
+    from desktop_appearance import avatar_textures, skin_thumbnail
+    look = app._cmd_appearance()["active"]
+    before = skin_thumbnail.cache_info().hits
+    app._cmd_appearance()
+    assert skin_thumbnail.cache_info().hits > before
+    atlas = app._cmd_avatar_textures(look)
+    with Image.open(BytesIO(b64decode(atlas["skin"].split(",", 1)[1]))) as skin:
+        assert skin.width <= 256
+    before = avatar_textures.cache_info().hits
+    assert app._cmd_avatar_textures(look) == atlas
+    assert avatar_textures.cache_info().hits > before
+print(f"Performance checks OK: {peak} concurrent downloads, isolated socket timeouts, reduced textures, cached thumbnails and atlases, and preserved RAM preferences.")

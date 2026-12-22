@@ -10,6 +10,7 @@ from launcher_core import LauncherError, safe_filename
 
 
 FORMATS = {
+    "portable": (),
     "cover": (".png", ".jpg", ".jpeg", ".webp"),
     "build_import": (".zip", ".mrpack"),
     "build_export": (".zip",),

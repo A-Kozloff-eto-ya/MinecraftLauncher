@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import math
-import tkinter as tk
 from dataclasses import dataclass
 
-from PIL import Image, ImageDraw, ImageEnhance, ImageOps, ImageTk
+from PIL import Image, ImageDraw, ImageEnhance, ImageOps
 
-from appearance import adapt_skin_arms, complete_cape_faces, texture_uv
+from appearance import adapt_skin_arms, texture_uv
 
 
 SIDES = ("right", "front", "left", "back", "top", "bottom")
@@ -51,7 +50,7 @@ def sample_skin(arm_width=4):
     return image
 
 
-def box_faces(position, size, expand=0, lean=0):
+def box_faces(position, size, expand=0):
     px, py, pz = position
     width, height, depth = size
     x0, x1 = px - expand, px + width + expand
@@ -65,8 +64,6 @@ def box_faces(position, size, expand=0, lean=0):
         "top": ((x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)),
         "bottom": ((x0, y0, z1), (x1, y0, z1), (x1, y0, z0), (x0, y0, z0)),
     }
-    if lean:
-        return {side: tuple((x, y, z - (y1 - y) * lean) for x, y, z in face) for side, face in corners.items()}
     return corners
 
 
@@ -76,20 +73,10 @@ class Surface:
     texture: Image.Image
 
 
-def textured_box(image, origin, position, size, *, overlay=0, mirror=False, lean=0, arm_angle=0):
+def textured_box(image, origin, position, size, *, overlay=0, mirror=False):
     scale = image.width // 64
     uv = texture_uv(origin, size)
-    faces = box_faces(position, size, overlay, lean)
-    if arm_angle:
-        pivot_x = position[0] + size[0] * 0.5
-        pivot_y = position[1] + size[1] - 1.5
-        cosine, sine = math.cos(arm_angle), math.sin(arm_angle)
-
-        def swing(x, y, z):
-            dx, dy = x - pivot_x, y - pivot_y
-            return pivot_x + dx * cosine - dy * sine, pivot_y + dx * sine + dy * cosine, z
-
-        faces = {side: tuple(swing(*point) for point in points) for side, points in faces.items()}
+    faces = box_faces(position, size, overlay)
     result = []
     for side in SIDES:
         opposite = {"right": "left", "left": "right"}.get(side, side)
@@ -105,7 +92,7 @@ def textured_box(image, origin, position, size, *, overlay=0, mirror=False, lean
     return result
 
 
-def avatar_surfaces(skin=None, cape=None, slim=False, arms_out=False):
+def avatar_surfaces(skin, slim):
     legacy = skin is not None and skin.width != skin.height
     arm_width = 3 if slim and not legacy else 4
     if skin is None:
@@ -113,16 +100,11 @@ def avatar_surfaces(skin=None, cape=None, slim=False, arms_out=False):
     else:
         skin = adapt_skin_arms(skin, "slim" if arm_width == 3 else "default")
     surfaces = []
-    for index, (position, size, origin, outer, legacy_origin) in enumerate(body_parts(arm_width)):
+    for position, size, origin, outer, legacy_origin in body_parts(arm_width):
         mirror = legacy and legacy_origin is not None
-        arm_angle = (-0.28 if index == 2 else 0.28) if arms_out and index in (2, 3) else 0
-        surfaces.extend(textured_box(skin, legacy_origin if mirror else origin, position, size, mirror=mirror,
-                                    arm_angle=arm_angle))
+        surfaces.extend(textured_box(skin, legacy_origin if mirror else origin, position, size, mirror=mirror))
         if not legacy or origin == (0, 0):
-            surfaces.extend(textured_box(skin, outer, position, size, overlay=0.42 if origin == (0, 0) else 0.26,
-                                        arm_angle=arm_angle))
-    if cape is not None:
-        surfaces.extend(textured_box(complete_cape_faces(cape), (0, 0), (-5, 7, -3.4), (10, 16, 1), lean=0.19))
+            surfaces.extend(textured_box(skin, outer, position, size, overlay=0.42 if origin == (0, 0) else 0.26))
     return surfaces
 
 
@@ -166,62 +148,3 @@ def project_avatar(surfaces, width, height, yaw, pitch, zoom):
         pixels = texture.transform((x1 - x0, y1 - y0), Image.Transform.AFFINE, transform, Image.Resampling.NEAREST)
         image.alpha_composite(pixels, (x0, y0))
     return image
-
-
-class AvatarPreview(tk.Canvas):
-    def __init__(self, parent, background):
-        super().__init__(parent, bg=background, borderwidth=0, highlightthickness=0, takefocus=True, cursor="fleur")
-        self.yaw, self.pitch, self.zoom = -0.43, 0.16, 1.0
-        self.last_pointer = None
-        self.pending = None
-        self.surfaces = avatar_surfaces()
-        self.picture = None
-        self.item = self.create_image(0, 0, anchor="nw")
-        self.bind("<Configure>", self.queue_render)
-        self.bind("<ButtonPress-1>", self.press)
-        self.bind("<B1-Motion>", self.drag)
-        self.bind("<MouseWheel>", self.wheel)
-        self.bind("<Left>", lambda _event: self.rotate(-0.15))
-        self.bind("<Right>", lambda _event: self.rotate(0.15))
-        self.bind("<Up>", lambda _event: self.rotate(0, 0.11))
-        self.bind("<Down>", lambda _event: self.rotate(0, -0.11))
-
-    def set_textures(self, skin, cape, slim, arms_out=False):
-        self.surfaces = avatar_surfaces(skin, cape, slim, arms_out)
-        self.queue_render()
-
-    def reset(self):
-        self.yaw, self.pitch, self.zoom = -0.43, 0.16, 1.0
-        self.queue_render()
-
-    def press(self, event):
-        self.focus_set()
-        self.last_pointer = (event.x, event.y)
-
-    def drag(self, event):
-        old_x, old_y = self.last_pointer or (event.x, event.y)
-        self.last_pointer = (event.x, event.y)
-        self.rotate((event.x - old_x) * 0.018, (event.y - old_y) * 0.011)
-
-    def rotate(self, yaw, pitch=0):
-        self.yaw = (self.yaw + yaw) % math.tau
-        self.pitch = min(0.95, max(-0.88, self.pitch + pitch))
-        self.queue_render()
-
-    def wheel(self, event):
-        self.zoom = min(1.7, max(0.60, self.zoom * (1.11 ** (event.delta / 120))))
-        self.queue_render()
-        return "break"
-
-    def queue_render(self, _event=None):
-        if self.pending is None:
-            self.pending = self.after(16, self.render)
-
-    def render(self):
-        self.pending = None
-        width, height = self.winfo_width(), self.winfo_height()
-        if width <= 1 or height <= 1:
-            return
-        output = project_avatar(self.surfaces, width, height, self.yaw, self.pitch, self.zoom)
-        self.picture = ImageTk.PhotoImage(output, master=self)
-        self.itemconfigure(self.item, image=self.picture)

@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="tools.css">
   <link rel="stylesheet" href="responsive.css">
   <link rel="stylesheet" href="covers.css">
+  <link rel="stylesheet" href="themes.css">
   <script type="module" src="launcher.js"></script>
 </head>
 <body>
@@ -21,7 +22,10 @@
     <div class="title-space">
       <div class="chrome-drag pywebview-drag-region" id="drag-area"></div>
       <div class="job-strip" hidden>
-        <div id="activity" class="activity" role="status"></div>
+        <div id="activity" class="activity" role="status">
+          <span class="status-dot"></span><span class="truncate activity-text"></span>
+          <progress max="1" hidden></progress>
+        </div>
         <button type="button" class="btn cancel-job" data-do="cancelJob" data-cancel-job hidden>Отменить</button>
       </div>
     </div>

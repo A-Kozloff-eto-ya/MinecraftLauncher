@@ -100,7 +100,7 @@ export function createCatalog({$,s,by,selected,btn,rpc,handle}){
   for(const x of profiles) names.set(x.name,(names.get(x.name)||0)+1);
   const configs=[['auto','Автоматически'],['downloads','По загрузкам'],['relevance','По совпадению'],['newest','Сначала новые'],['updated','Обновлённые']];
   const tabs=Object.entries(catalogKinds).map(([key,item])=>`<button type="button" class="catalog-tab" ${attr('packKind',key)} aria-pressed="${key===kind}">${ico(item.icon)}${item.label}</button>`).join('');
-  const hero=`<div class="surface catalog-hero"><h1>Каталог</h1><p>${info.hint}</p><div class="catalog-tabs" role="group" aria-label="Тип контента">${tabs}</div></div>`;
+  const hero=`<div class="surface catalog-hero" data-kind="${kind}"><h1>Каталог</h1><p>${info.hint}</p><div class="catalog-tabs" role="group" aria-label="Тип контента">${tabs}</div></div>`;
   if(!standalone&&!profiles.length)return `<section class="page catalog-page">${hero}${empty('cube',mods?'Нужна сборка с загрузчиком':'Нужна сборка',
    mods?'Создай сборку с Fabric, Forge или NeoForge, чтобы устанавливать совместимые моды.':'Создай сборку, в которую будут установлены наборы.',
    btn('Создать сборку','plus',mods?'createModded':'create',undefined,'primary'))}</section>`;

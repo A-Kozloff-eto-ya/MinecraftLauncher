@@ -1,5 +1,6 @@
-export function createPicker({$,s,dialog,esc,field,input,search,loading,ico,fold,modal,closeModal,rpc,val}){
+export function createPicker({$,dialog,esc,field,input,search,loading,ico,fold,modal,closeModal,rpc,val}){
 const pickerConfig={
+ portable:['Куда сохранить копию?','Будет создана папка MinecraftLauncher-Portable'],
  cover:['Выбрать изображение','PNG, JPG или WebP · до 24 МБ'],
  prefs_import:['Импорт настроек','Настройки лаунчера · JSON'],
  prefs_export:['Экспорт настроек','Настройки лаунчера · JSON'],
@@ -13,6 +14,7 @@ const pickerConfig={
 function pickFiles(purpose,{filename='',initial}={}){
  return new Promise(resolve=>{
   const [title,format]=pickerConfig[purpose],saving=purpose.endsWith('_export'),multiple=purpose==='mod_import';
+  const folder=purpose==='portable',confirmLabel=folder?'Выбрать папку':saving?'Сохранить':'Открыть';
   let page=null,picked=new Set(),places=[],replaceTarget=null,serial=0,limit=120,browsing=false;
   const done=choice=>{closeModal(true);resolve(choice);};
   modal(title,`<div class="file-picker">
@@ -27,10 +29,11 @@ function pickFiles(purpose,{filename='',initial}={}){
      ${saving?field(purpose==='prefs_export'?'Имя файла':'Имя архива',input('file-name',filename,'required maxlength="200"')):`<small class="muted" id="file-selected">${esc(format)}</small>`}
      <p id="file-notice" class="picker-notice" role="status" hidden></p>
     </div></div>`,{
-    label:saving?'Сохранить':'Открыть',icon:saving?'download':'folder',eyebrow:format,wide:true,
+    label:confirmLabel,icon:saving?'download':'folder',eyebrow:format,wide:true,
     cancel:()=>resolve(null),
     submit:async()=>{
      if(!page||browsing||address.value!==page.path)return;
+     if(folder){done({paths:[page.path]});return;}
      if(!saving){if(picked.size)done({paths:[...picked]});return;}
      let target;
      panel.inert=true;
@@ -46,10 +49,10 @@ function pickFiles(purpose,{filename='',initial}={}){
   const panel=$('.file-picker',dialog),list=$('#file-list',panel),address=$('#file-address',panel),
     filter=$('#file-filter',panel),up=$('#file-up',panel),submit=$('button[type=submit]',dialog);
   const notice=message=>{const el=$('#file-notice',panel);el.hidden=!message;el.textContent=message||'';};
-  const resetReplace=()=>{replaceTarget=null;submit.textContent=saving?'Сохранить':'Открыть';notice('');};
+  const resetReplace=()=>{replaceTarget=null;submit.textContent=confirmLabel;notice('');};
   function syncSelection(){
    list.inert=browsing||address.value!==page?.path;
-   submit.disabled=!page||list.inert||(!saving&&!picked.size)||Boolean(dialog.dataset.submitting);
+   submit.disabled=!page||list.inert||(!folder&&!saving&&!picked.size)||Boolean(dialog.dataset.submitting);
   }
   function draw(){
    if(!page)return;

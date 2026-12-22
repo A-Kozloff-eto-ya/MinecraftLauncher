@@ -1,6 +1,5 @@
 """Texture preparation and appearance commands."""
 import logging
-import math
 from functools import lru_cache
 from http.client import HTTPException
 from io import BytesIO
@@ -38,14 +37,9 @@ def preview_texture(kind, signature):
     return image
 
 
-@lru_cache(maxsize=6)
-def preview_surfaces(skin, cape, slim, arms):
-    return avatar_surfaces(preview_texture("skin", skin), preview_texture("cape", cape), slim, arms)
-
-
 @lru_cache(maxsize=384)
 def skin_thumbnail(skin, slim):
-    preview = project_avatar(preview_surfaces(skin, None, slim, False), 176, 200, -.32, .12, 1.04)
+    preview = project_avatar(avatar_surfaces(preview_texture("skin", skin), slim), 176, 200, -.32, .12, 1.04)
     preview = preview.crop((25, 8, 151, 131))
     buffer = BytesIO()
     preview.save(buffer, "PNG", compress_level=1)
@@ -124,25 +118,6 @@ class AppearanceCommands:
                        "active": state["active"] if state["active"] in previews else GAME_LOOK,
                        "enabled": self.appearance.enabled(self._profile(identifier)) if identifier else False}
 
-    def _cmd_avatar(self, yaw=-0.42, pitch=0.16, zoom=1, arms=False, model=None, moving=False, look=None):
-        def bound(value, low, high, fallback):
-            value = float(value)
-            return max(low, min(high, value)) if math.isfinite(value) else fallback
-        if look in self.look_previews:
-            skin, cape, slim = self.look_previews[look]
-            if model in {"default", "slim"}:
-                slim = model == "slim"
-        else:
-            skin, cape, slim = (texture_key(self.appearance.texture_path("skin")),
-                                texture_key(self.appearance.texture_path("cape")), model == "slim")
-        surfaces = preview_surfaces(skin, cape, slim, bool(arms))
-        width, height = (208, 240) if moving else (360, 414)
-        preview = project_avatar(surfaces, width, height, bound(yaw, -60, 60, -.42), bound(pitch, -.65, .65, .16),
-                                 bound(zoom, .65, 1.65, 1))
-        buffer = BytesIO()
-        preview.save(buffer, "PNG", compress_level=1)
-        return image_data(buffer.getvalue())
-
     def _cmd_avatar_textures(self, look, model=None):
         if look not in self.look_previews:
             raise LauncherError("Этот скин больше не доступен для предпросмотра.")
@@ -150,14 +125,6 @@ class AppearanceCommands:
         if model in {"default", "slim"}:
             slim = model == "slim"
         return avatar_textures(skin, cape, slim)
-
-    def _cmd_texture(self, kind, remove=False, path=None):
-        if kind not in {"skin", "cape"}:
-            raise LauncherError("Неизвестный тип текстуры.")
-        if remove:
-            return self._job("Сохраняю внешность…", lambda: self.appearance.clear_texture(kind))
-        source = open_file("texture", path)
-        self._job("Сохраняю внешность…", lambda: self.appearance.set_texture(kind, source))
 
     def _cmd_skin_add(self, path):
         source = open_file("texture", path)
@@ -195,16 +162,3 @@ class AppearanceCommands:
                 self.appearance.set_enabled(profile, bool(enabled))
             return {"synced": True}
         return self._job("Применяю скин…", apply)
-
-    def _cmd_save_appearance(self, model, identifier=None, enabled=False):
-        if model not in {"default", "slim"}:
-            raise LauncherError("Неизвестная модель рук.")
-        def apply():
-            if self._needs_skin_consent():
-                raise LauncherError("Подтверди публикацию в разделе «Персонаж».")
-            self.appearance.set_model(model)
-            if self.appearance.shared_source:
-                self.appearance.publish(self.settings["nickname"], self._status, force=True)
-            elif identifier:
-                self.appearance.set_enabled(self._profile(identifier), bool(enabled))
-        return self._job("Применяю внешность…", apply)

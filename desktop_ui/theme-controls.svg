@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="208" viewBox="0 0 160 208" shape-rendering="crispEdges">
+  <defs>
+    <g id="arrows">
+      <path id="down" d="M2 5h3v1h1v1h1v1h2V7h1V6h1V5h3v2h-1v1h-1v1h-1v1h-1v1H9v1H7v-1H6v-1H5v-1H4V8H3V7H2Z"/>
+      <use href="#down" transform="translate(16 0) rotate(180 8 8)"/>
+      <use href="#down" transform="translate(32 0) rotate(90 8 8)"/>
+      <use href="#down" transform="translate(48 0) rotate(-90 8 8)"/>
+    </g>
+    <path id="close" d="M2 2h3v1h1v1h1v1h2V4h1V3h1V2h3v3h-1v1h-1v1h-1v2h1v1h1v1h1v3h-3v-1h-1v-1H9v-1H7v1H6v1H5v1H2v-3h1v-1h1V9h1V7H4V6H3V5H2Z"/>
+    <path id="tiles" d="M0 0h6v6H0ZM8 0h6v6H8ZM0 8h6v6H0ZM8 8h6v6H8Z"/>
+    <path id="dots" d="M17 2h3v3h-3ZM17 7h3v3h-3ZM17 12h3v3h-3Z"/>
+    <clipPath id="trim-1"><rect x="3" y="3" width="10" height="10"/></clipPath>
+    <clipPath id="trim-2"><rect x="4" y="4" width="8" height="8"/></clipPath>
+  </defs>
+  <g id="idle">
+    <use href="#tiles" x="1" y="1"/><use href="#dots"/><path d="M22 2h9v3h-9ZM22 7h9v3h-9ZM22 12h9v3h-9ZM33 7h3v3h-3ZM39 7h3v3h-3ZM45 7h3v3h-3Z"/>
+    <use href="#arrows" x="48"/>
+    <use href="#close" x="112"/><path d="M129 7h14v2h-14Z"/>
+    <path fill-rule="evenodd" d="M147 3h10v10h-10ZM149 5h6v6h-6Z"/>
+  </g>
+  <g transform="translate(0 16)">
+    <path d="M1 1h6v6h-6ZM9 1h6v6h-6ZM1 9h6v6h-6ZM9 9h6v6h-6Z"/><use href="#dots"/><path d="M22 2h7v3h-7ZM22 7h9v3h-9ZM22 12h9v3h-9ZM33 6h3v3h-3ZM39 7h3v3h-3ZM45 7h3v3h-3Z"/>
+    <use href="#arrows" x="48"/><path d="M55 4h2v5h-2ZM71 7h2v5h-2ZM87 7h5v2h-5ZM102 7h5v2h-5Z"/>
+    <use href="#close" x="112" clip-path="url(#trim-1)"/><path d="M130 8h12v2h-12Z"/>
+    <path fill-rule="evenodd" d="M146 2h12v12h-12ZM148 4h8v8h-8Z"/>
+  </g>
+  <g transform="translate(0 32)">
+    <path d="M2 2h4v4h-4ZM9 1h6v6h-6ZM1 9h6v6h-6ZM9 9h6v6h-6Z"/><use href="#dots"/><path d="M22 2h5v3h-5ZM22 7h9v3h-9ZM22 12h9v3h-9ZM33 5h3v3h-3ZM39 7h3v3h-3ZM45 7h3v3h-3Z"/>
+    <use href="#arrows" x="48"/><path d="M55 3h2v6h-2ZM71 7h2v6h-2ZM87 7h6v2h-6ZM101 7h6v2h-6Z"/>
+    <use href="#close" x="112" clip-path="url(#trim-1)"/><path d="M131 9h10v2h-10Z"/>
+    <path fill-rule="evenodd" d="M146 2h12v12h-12ZM148 4h8v8h-8Z"/>
+  </g>
+  <g transform="translate(0 48)">
+    <path d="M2 2h4v4h-4ZM9 1h6v6h-6ZM1 9h6v6h-6ZM9 9h6v6h-6Z"/><use href="#dots"/><path d="M22 2h3v3h-3ZM22 7h7v3h-7ZM22 12h9v3h-9ZM33 4h3v3h-3ZM39 6h3v3h-3ZM45 7h3v3h-3Z"/>
+    <use href="#arrows" x="48"/><path d="M55 2h2v7h-2ZM71 7h2v7h-2ZM87 7h7v2h-7ZM100 7h7v2h-7Z"/>
+    <use href="#close" x="112" clip-path="url(#trim-2)"/><path d="M132 10h8v2h-8Z"/>
+    <path fill-rule="evenodd" d="M145 1h14v14h-14ZM147 3h10v10h-10Z"/>
+  </g>
+  <g transform="translate(0 64)">
+    <path d="M2 2h4v4h-4ZM10 2h4v4h-4ZM1 9h6v6h-6ZM9 9h6v6h-6Z"/><use href="#dots"/><path d="M22 2h5v3h-5ZM22 7h5v3h-5ZM22 12h9v3h-9ZM33 5h3v3h-3ZM39 5h3v3h-3ZM45 7h3v3h-3Z"/>
+    <use href="#arrows" x="48"/><path d="M55 1h2v8h-2ZM71 7h2v8h-2ZM87 7h8v2h-8ZM99 7h8v2h-8Z"/>
+    <use href="#close" x="112" clip-path="url(#trim-2)"/><path d="M133 11h6v2h-6Z"/>
+    <path fill-rule="evenodd" d="M145 1h14v14h-14ZM147 3h10v10h-10Z"/>
+  </g>
+  <g transform="translate(0 80)">
+    <path d="M1 1h6v6h-6ZM10 2h4v4h-4ZM1 9h6v6h-6ZM9 9h6v6h-6Z"/><use href="#dots"/><path d="M22 2h7v3h-7ZM22 7h3v3h-3ZM22 12h7v3h-7ZM33 6h3v3h-3ZM39 4h3v3h-3ZM45 6h3v3h-3Z"/>
+    <use href="#arrows" x="48"/><path d="M55 1h2v8h-2ZM71 7h2v8h-2ZM87 7h8v2h-8ZM99 7h8v2h-8Z"/>
+    <use href="#close" x="112" clip-path="url(#trim-2)"/><path d="M133 11h6v2h-6Z"/>
+    <path fill-rule="evenodd" d="M145 1h14v14h-14ZM147 3h10v10h-10Z"/>
+  </g>
+  <g transform="translate(0 96)">
+    <path d="M1 1h6v6h-6ZM10 2h4v4h-4ZM2 10h4v4h-4ZM9 9h6v6h-6Z"/><use href="#dots"/><path d="M22 2h9v3h-9ZM22 7h5v3h-5ZM22 12h5v3h-5ZM33 7h3v3h-3ZM39 5h3v3h-3ZM45 5h3v3h-3Z"/>
+    <use href="#arrows" x="48"/><path d="M55 1h2v8h-2ZM71 7h2v8h-2ZM87 7h8v2h-8ZM99 7h8v2h-8Z"/>
+    <use href="#close" x="112" clip-path="url(#trim-2)"/><path d="M133 11h6v2h-6Z"/>
+    <path fill-rule="evenodd" d="M145 1h14v14h-14ZM147 3h10v10h-10Z"/>
+  </g>
+  <g transform="translate(0 112)">
+    <path d="M1 1h6v6h-6ZM9 1h6v6h-6ZM2 10h4v4h-4ZM9 9h6v6h-6Z"/><use href="#dots"/><path d="M22 2h9v3h-9ZM22 7h7v3h-7ZM22 12h3v3h-3ZM33 7h3v3h-3ZM39 6h3v3h-3ZM45 4h3v3h-3Z"/>
+    <use href="#arrows" x="48"/><path d="M55 2h2v7h-2ZM71 7h2v7h-2ZM87 7h7v2h-7ZM100 7h7v2h-7Z"/>
+    <use href="#close" x="112" clip-path="url(#trim-2)"/><path d="M132 10h8v2h-8Z"/>
+    <path fill-rule="evenodd" d="M145 1h14v14h-14ZM147 3h10v10h-10Z"/>
+  </g>
+  <g transform="translate(0 128)">
+    <path d="M1 1h6v6h-6ZM9 1h6v6h-6ZM2 10h4v4h-4ZM10 10h4v4h-4Z"/><use href="#dots"/><path d="M22 2h9v3h-9ZM22 7h9v3h-9ZM22 12h5v3h-5ZM33 7h3v3h-3ZM39 7h3v3h-3ZM45 5h3v3h-3Z"/>
+    <use href="#arrows" x="48"/><path d="M55 3h2v6h-2ZM71 7h2v6h-2ZM87 7h6v2h-6ZM101 7h6v2h-6Z"/>
+    <use href="#close" x="112" clip-path="url(#trim-1)"/><path d="M131 9h10v2h-10Z"/>
+    <path fill-rule="evenodd" d="M146 2h12v12h-12ZM148 4h8v8h-8Z"/>
+  </g>
+  <g transform="translate(0 144)">
+    <path d="M1 1h6v6h-6ZM9 1h6v6h-6ZM1 9h6v6h-6ZM10 10h4v4h-4Z"/><use href="#dots"/><path d="M22 2h9v3h-9ZM22 7h9v3h-9ZM22 12h7v3h-7ZM33 7h3v3h-3ZM39 7h3v3h-3ZM45 6h3v3h-3Z"/>
+    <use href="#arrows" x="48"/><path d="M55 4h2v5h-2ZM71 7h2v5h-2ZM87 7h5v2h-5ZM102 7h5v2h-5Z"/>
+    <use href="#close" x="112" clip-path="url(#trim-1)"/><path d="M130 8h12v2h-12Z"/>
+    <path fill-rule="evenodd" d="M146 2h12v12h-12ZM148 4h8v8h-8Z"/>
+  </g>
+  <g transform="translate(0 160)">
+    <use href="#tiles" x="1" y="1"/><use href="#dots"/><path d="M22 2h9v3h-9ZM22 7h9v3h-9ZM22 12h9v3h-9ZM33 7h3v3h-3ZM39 7h3v3h-3ZM45 7h3v3h-3Z"/>
+    <use href="#arrows" x="48"/>
+    <use href="#close" x="112"/><path d="M129 7h14v2h-14Z"/>
+    <path fill-rule="evenodd" d="M147 3h10v10h-10ZM149 5h6v6h-6Z"/>
+  </g>
+  <g transform="translate(0 176)">
+    <use href="#tiles" x="1" y="1"/><use href="#dots"/><path d="M22 2h9v3h-9ZM22 7h9v3h-9ZM22 12h9v3h-9ZM33 7h3v3h-3ZM39 7h3v3h-3ZM45 7h3v3h-3Z"/>
+    <use href="#arrows" x="48"/>
+    <use href="#close" x="112"/><path d="M129 7h14v2h-14Z"/>
+    <path fill-rule="evenodd" d="M147 3h10v10h-10ZM149 5h6v6h-6Z"/>
+  </g>
+  <use href="#idle" y="192"/>
+</svg>

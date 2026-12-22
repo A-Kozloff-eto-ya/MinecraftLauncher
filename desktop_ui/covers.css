@@ -85,7 +85,7 @@
 .lib-footer .btn svg {width:17px;height:17px;color:#a3aeb6}
 @media(min-width:1560px){ .play-page .instance-grid:not(.list) {grid-template-columns:repeat(5,minmax(0,1fr))} }
 @media(min-width:1860px){ .play-page .instance-grid:not(.list) {grid-template-columns:repeat(6,minmax(0,1fr))} }
-@media(max-width:1110px){
+@media(max-width:1110px), (max-height:740px){
  .play-page {padding-bottom:12px;--card-art:90px;--card-caption:63px}
  .play-page .feature {min-height:clamp(217px,37vh,320px);padding:18px 28px}
  .play-page .feature .feature-content {max-width:80%}

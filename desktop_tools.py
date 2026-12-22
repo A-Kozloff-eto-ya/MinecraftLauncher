@@ -66,8 +66,7 @@ class BuildTools:
             checked = retention_policy(policy)
             candidates = self.backups.candidates(checked)
             if save:
-                write_json(self.settings_path, self.settings | {"retention": checked})
-                self.settings["retention"] = checked
+                self._save(retention=checked)
                 self.backups.policy = checked
             return dict(count=len(candidates), size=sum(r["size"] for r in candidates))
 

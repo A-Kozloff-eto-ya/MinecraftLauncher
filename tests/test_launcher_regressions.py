@@ -73,11 +73,25 @@ class LauncherRegressions(unittest.TestCase):
             archive.writestr("version.json", '{"world_version":null}')
         self.assertIsNone(self.game.world_version(p))
 
+    def test_launcher_theme_survives_restart_and_settings_changes(self):
+        self.assertEqual(self.app._cmd_snapshot()["theme"], "default")
+        self.app._cmd_theme("inventory-glass")
+        self.app._cmd_settings("Another", "4096")
+        restarted = desktop.Desktop(self.root, None)
+        self.assertEqual(restarted._cmd_snapshot()["theme"], "inventory-glass")
+        for invalid in ("unknown", None, []):
+            with self.assertRaises(core.LauncherError):
+                restarted._cmd_theme(invalid)
+            self.assertEqual(restarted.settings["theme"], "inventory-glass")
+        core.write_json(self.app.settings_path, {"theme": ["invalid"]})
+        self.assertEqual(desktop.Desktop(self.root, None)._cmd_snapshot()["theme"], "default")
+
     def test_failed_settings_write_does_not_change_live_preferences(self):
         self.app.updater.install_dir = self.root
         before = json.loads(json.dumps(self.app.settings))
         with patch("desktop.write_json", side_effect=OSError("disk full")):
             for change in (lambda: self.app._cmd_settings("Another", "5120", reduce_motion=True),
+                           lambda: self.app._cmd_theme("glass"),
                            lambda: self.app._cmd_auto_update(False),
                            lambda: self.app._cmd_build_java(self.profile.id, "")):
                 with self.assertRaises(OSError):
@@ -499,27 +513,12 @@ class LauncherRegressions(unittest.TestCase):
                              ("ZipException", "repair"), ("unknown error", "log")]:
             self.assertEqual(diagnose(line)["action"], action)
 
-    def test_legacy_preserves_settings_and_asks_before_publication(self):
-        from app import LauncherWindow
-        from avatar_page import AvatarPage
-        app = Mock()
-        app.settings_path = self.root / "legacy-settings.json"
-        app.saved_settings = {"auto_update": False, "reduce_motion": True}
-        app.selected_id = self.profile.id
-        app.recent_builds = []
-        app.nickname.get.return_value = "Example"
-        app.java_path.get.return_value = ""
-        app.memory.get.return_value = "2048"
-        self.assertTrue(LauncherWindow.save_settings(app))
-        self.assertFalse(core.read_json(app.settings_path, {})["auto_update"])
-        avatar = Mock(app=app, store=self.app.appearance)
-        avatar.store.shared_source = {"root": "https://example.invalid/"}
-        with patch("avatar_page.show_dialog") as prompt:
-            AvatarPage.apply_changes(avatar)
-            app.start_job.assert_not_called()
-            prompt.call_args.kwargs["on_accept"]()
-            app.start_job.assert_called_once()
-            self.assertEqual(app.saved_settings["skin_consent"], avatar.store.consent_key("Example"))
+    def test_webview_failure_shows_recovery_and_log_path(self):
+        with patch.object(desktop, "windll") as windows:
+            desktop.webview_error(self.root)
+        message = windows.user32.MessageBoxW.call_args.args[1]
+        self.assertIn("WebView2 Runtime", message)
+        self.assertIn(str(self.root / "launcher.log"), message)
 
     def test_play_without_consent_does_not_publish(self):
         self.app.appearance.shared_source = {"root": "https://example.invalid/"}
@@ -549,17 +548,23 @@ class LauncherRegressions(unittest.TestCase):
     def test_preferences_transfer_excludes_publication_consent_and_java(self):
         with tempfile.TemporaryDirectory() as external:
             path = Path(external) / "settings.json"
-            self.app.settings.update(nickname="Saved", java_path="local", skin_consent="secret")
+            self.app.settings.update(nickname="Saved", java_path="local", skin_consent="secret", theme="glass")
             self.app._cmd_export_preferences(str(path))
             document = core.read_json(path, {})
             self.assertNotIn("skin_consent", document)
             self.assertNotIn("java_path", document)
-            self.app.settings.update(nickname="Other", java_path="other")
+            self.app.settings.update(nickname="Other", java_path="other", theme="default")
             plan = self.app._cmd_import_preferences(str(path))
             self.assertEqual(self.app.settings["nickname"], "Other")
             self.app._cmd_commit(plan["token"])
             self.assertEqual(self.app.settings["nickname"], "Saved")
             self.assertEqual(self.app.settings["java_path"], "other")
+            self.assertEqual(self.app.settings["theme"], "glass")
+            del document["theme"]
+            path.write_text(json.dumps(document))
+            self.app._cmd_theme("inventory")
+            self.app._cmd_commit(self.app._cmd_import_preferences(str(path))["token"])
+            self.assertEqual(self.app.settings["theme"], "inventory")
             with self.assertRaises(core.LauncherError):
                 self.app._cmd_export_preferences(str(path))
 

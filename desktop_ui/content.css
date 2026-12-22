@@ -40,8 +40,25 @@
 .catalog-build-meta .instance-icon svg { width: 19px; height: 19px }
 .catalog-hero {
   flex: none; padding: var(--space-5) 28px; margin-bottom: var(--space-5); overflow: hidden; border-radius: var(--radius-window);
-  --art: linear-gradient(90deg, #091718fa, #0b1c20d9 32%, #0b1c2010 85%),
-         linear-gradient(0deg,#07131355,transparent), url("covers/8.webp") center 48% / cover;
+  background: linear-gradient(#080e1980, #080e1980), var(--scene) left center / 150% auto;
+  --art: linear-gradient(90deg, #080e1999, #080e1970 40%, transparent 72%);
+}
+.catalog-hero[data-kind=mod] { --scene: url("catalog/mod.webp"); --zoom: 142%; --center: 58% }
+.catalog-hero[data-kind=modpack] { --scene: url("catalog/modpack.webp"); --zoom: 154% }
+.catalog-hero[data-kind=shader] { --scene: url("catalog/shader.webp"); --zoom: 178% }
+.catalog-hero[data-kind=resourcepack] { --scene: url("catalog/resourcepack.webp"); --zoom: 124% }
+/* Scale the focal point with the header height, including the compact single-row layout. */
+.catalog-hero::after {
+  content: ""; position: absolute; z-index: -2; pointer-events: none;
+  right: 0; top: var(--center,50%); transform: translateY(-50%); height: var(--zoom); aspect-ratio: 3;
+  background: var(--scene) center / cover;
+  mask-image: linear-gradient(90deg, transparent, #000 62%);
+}
+@container (max-width: 1110px) {
+  .catalog-hero {
+    --art: linear-gradient(90deg, #080e1999, #080e19a8 53%, transparent 76%);
+  }
+  .catalog-hero p { max-width: 62%; min-height: 2lh; text-wrap: balance }
 }
 .catalog-hero h1 { margin: 0 0 4px; font-size: 30px; letter-spacing: -.035em }
 .catalog-tabs { display: inline-flex; gap: 4px; flex-wrap: wrap; margin-top: 15px; padding: 4px; position: relative; border: 1px solid #ffffff24; background: #0c161ce6; border-radius: 14px }

@@ -31,7 +31,6 @@ with tempfile.TemporaryDirectory() as tmp:
     call('edit',identifier=a,name='Forest Forever',memory=3072)
     assert app._profile(a).memory == 3072
     archive = app.base / 'test-export.zip'
-    app._choose = lambda *_a, **_kw: [archive]
     assert call('export_build',identifier=a,worlds=False,path=str(archive)) == archive.name
     files = call('file_browse',purpose='build_import',path=str(app.base))
     assert any(item['path'] == str(archive) for item in files['entries'])
@@ -47,8 +46,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert call('mods',identifier=b)[0]['enabled'] is False
     app.api.search = lambda profile, query, offset, **kw: {'hits':[{'project_id':'sodium'}],'total_hits':1}
     assert call('search',identifier=b)['hits'][0]['project_id'] == 'sodium'
-    assert call('avatar').startswith('data:image/png;base64,')
-    assert call('appearance',identifier=b)['skin'] is False
+    appearance = call('appearance',identifier=b)
+    assert not appearance['skin']
+    assert call('avatar_textures',look=appearance['active'])['skin'].startswith('data:image/png;base64,')
     call('settings',nickname='TestPlayer',memory='4096')
     assert call('snapshot')['nickname'] == 'TestPlayer'
     with patch.object(app.game,'launch',return_value=(type('Process',(),{'poll':lambda _self:None})(),Path('test'),None)):

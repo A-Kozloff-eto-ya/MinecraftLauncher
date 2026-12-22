@@ -1,0 +1,7 @@
+Minecraft Rus Regular 1.1
+Copyright © 2004-2012, BOGDAN Software
+Designer: BOGDAN
+Source reference: https://ffont.ru/font/minecraft-rus-regular
+
+The accompanying OFL licenses for Minecraft and Monocraft apply to their
+respective fonts only.

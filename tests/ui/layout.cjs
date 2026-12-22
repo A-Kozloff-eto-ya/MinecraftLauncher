@@ -69,6 +69,22 @@ async function check(browser,url,width,height,deviceScaleFactor){
  await stable('.feature',banner);
  await page.fill('#library-search','долина');
  await stable('.feature',banner);
+ // One row must fit, including at the former frameless Windows client size.
+ const originalTheme=await page.locator('html').getAttribute('data-theme');
+ for(const theme of ['default','glass','inventory','inventory-glass']){
+  await page.evaluate(theme=>{
+   if(theme==='default')delete document.documentElement.dataset.theme;
+   else document.documentElement.dataset.theme=theme;
+   document.body.offsetHeight;
+   return document.fonts.ready.then(()=>true);
+  },theme);
+  assert.equal(await main.evaluate(el=>el.scrollHeight-el.clientHeight),0,
+   'Unnecessary library scroll at '+width+'x'+height+' in '+theme);
+ }
+ await page.evaluate(theme=>{
+  if(theme)document.documentElement.dataset.theme=theme;
+  else delete document.documentElement.dataset.theme;
+ },originalTheme);
  await page.fill('#library-search','');
  await main.evaluate(el=>el.scrollTop=175);
  const library=await rect('.library-top');
@@ -171,7 +187,7 @@ async function check(browser,url,width,height,deviceScaleFactor){
  const browser=await chromium.launch({...launchOptions,ignoreDefaultArgs:['--hide-scrollbars']});
  try{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  for(const size of [[860,600,1.5],[1280,800,1.25],[1920,1080,1]])
+  for(const size of [[860,600,1.5],[1264,761,1],[1280,800,1.25],[1920,1080,1]])
    await check(browser,'http://127.0.0.1:'+server.address().port,...size);
  }finally{await browser.close();server.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

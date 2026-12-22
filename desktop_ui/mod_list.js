@@ -6,13 +6,20 @@ export class ModList {
   this.fold=fold;
   this.icons=icons;
   this.observer=new IntersectionObserver(entries=>{
+   // Read all outgoing heights before mounting rows changes the grid layout.
+   const leaving=[];
    for(const {target,isIntersecting} of entries){
     if(!target.isConnected||!this.groups.has(target))continue;
-    if(isIntersecting)this.mount(target);
-    else if(target.firstElementChild&&!target.contains(document.activeElement)&&!target.querySelector('[data-conflict-target]')){
-     target.style.height=target.offsetHeight+'px';
-     target.replaceChildren();
+    if(!isIntersecting&&target.firstElementChild&&!target.contains(document.activeElement)&&!target.querySelector('[data-conflict-target]')){
+     leaving.push([target,target.offsetHeight]);
     }
+   }
+   for(const [target,height] of leaving){
+    target.style.height=height+'px';
+    target.replaceChildren();
+   }
+   for(const {target,isIntersecting} of entries){
+    if(isIntersecting&&target.isConnected&&this.groups.has(target))this.mount(target);
    }
   },{root:viewport,rootMargin:'1200px 0px'});
  }

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="144" viewBox="0 0 32 144" shape-rendering="crispEdges">
+  <!-- Stone casing stays fixed. The two columns share flame shapes. -->
+  <defs>
+    <g id="stone">
+      <path fill="#141724" d="M0 0h16v16H0Z"/>
+      <path fill="#747887" d="M1 1h14v14H1Z"/>
+      <path fill="#abb1bc" d="M1 1h14v1H1ZM1 2h3v1H1ZM1 3h1v4H1ZM6 2h4v1H6ZM12 3h2v2h-2ZM2 7h11v1H2ZM1 9h2v3H1ZM1 13h1v2H1ZM5 14h5v1H5Z"/>
+      <path fill="#e1e4eb" d="M1 1h4v1H1ZM7 1h6v1H7ZM1 7h5v1H1Z"/>
+      <path fill="#464b5b" d="M3 3h10v4H3ZM1 5h2v1H1ZM14 2h1v6h-1ZM12 8h3v1h-3ZM14 10h1v5h-3v-1h2ZM3 14h2v1H3Z"/>
+      <path fill="#191a25" d="M3 4h10v2H3ZM4 9h1V8h6v1h1v1h1v4H3v-4h1Z"/>
+      <path fill="#3c3540" d="M5 9h6v1H5ZM3 12h10v2H3Z"/>
+    </g>
+    <g id="shell"><use href="#stone"/><use href="#stone" x="16"/></g>
+    <path id="a" d="M4 13v-2h1v1h1v-2h1v1h1V9h1v2h1v1h1v-2h1v3Z"/>
+    <path id="b" d="M4 13v-1h1v-2h1v1h1v1h1v-2h2v2h1v-1h1v2Z"/>
+    <path id="c" d="M4 13v-1h1v-1h1V9h1v2h1v1h1v-1h1v-1h1v2h1v1Z"/>
+    <path id="d" d="M4 13v-2h1v1h1v-2h2v2h1V9h1v2h1v1h1v1Z"/>
+    <g id="flames">
+      <use href="#a"/><use href="#b" y="16"/><use href="#c" y="32"/><use href="#d" y="48"/>
+      <use href="#b" y="64"/><use href="#d" y="80"/><use href="#c" y="96"/><use href="#a" y="112"/>
+      <use href="#a" y="128"/>
+    </g>
+    <g id="coals">
+      <path d="M4 13h8v1H4ZM6 12h1v1H6ZM8 11h1v2H8Z"/>
+      <path d="M4 29h8v1H4ZM5 28h1v1H5ZM9 28h1v1H9ZM11 28h1v1h-1Z"/>
+      <path d="M4 45h8v1H4ZM6 43h1v2H6ZM10 44h1v1h-1Z"/>
+      <path d="M4 61h8v1H4ZM7 60h1v1H7ZM9 59h1v2H9Z"/>
+    </g>
+    <g id="heat">
+      <use href="#coals"/><use href="#coals" y="64"/>
+      <path d="M4 141h8v1H4ZM6 140h1v1H6ZM8 139h1v2H8Z"/>
+    </g>
+  </defs>
+  <use href="#shell"/><use href="#shell" y="16"/><use href="#shell" y="32"/>
+  <use href="#shell" y="48"/><use href="#shell" y="64"/><use href="#shell" y="80"/>
+  <use href="#shell" y="96"/><use href="#shell" y="112"/><use href="#shell" y="128"/>
+  <use href="#flames" fill="#ff6421"/><use href="#heat" fill="#ffdf53"/>
+  <use href="#flames" x="16" fill="#04b5c9"/><use href="#heat" x="16" fill="#aefff6"/>
+</svg>
