@@ -7,7 +7,8 @@
     <meta name="description" content="Скачай Minecraft Launcher для Windows x64 в виде установщика или Portable ZIP. Собирай модпаки, выбирай скины и меняй оформление лаунчера.">
     <title>Minecraft Launcher — скачать для Windows</title>
     <link rel="canonical" href="https://minecraftlauncher-app.vercel.app/">
-    <link rel="icon" type="image/svg+xml" href="/launcher-mark.svg">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="/demo/ui/brand/256.png">
     <link rel="preload" href="/Minecraft.otf" as="font" type="font/otf" crossorigin>
     <link rel="preload" href="/launcher-valley.webp" as="image">
     <link rel="stylesheet" href="/site.css">
@@ -16,7 +17,7 @@
   <body>
     <header class="masthead">
       <div class="wrap masthead-inner">
-        <a class="brand" href="/"><img src="/launcher-mark.svg" alt="" width="40" height="40">Minecraft Launcher</a>
+        <a class="brand" href="/"><img src="/demo/ui/brand/256.png" alt="" width="40" height="40">Minecraft Launcher</a>
         <nav class="head-links" aria-label="Разделы сайта">
           <a href="/" aria-current="page">Главная</a>
           <a href="/#features">Возможности</a>
@@ -45,7 +46,7 @@
         </div>
       </section>
       <section class="wrap showcase" id="features" aria-label="Возможности лаунчера">
-        <div class="features" role="group" aria-label="Выбери раздел на скриншоте">
+        <div class="features" role="group" aria-label="Открыть раздел демоверсии">
           <button type="button" data-screen="builds" aria-pressed="true">
             <i aria-hidden="true"></i><span><strong>Свои сборки</strong>Создавай отдельные сборки с разными модами, мирами и версиями Java.</span>
           </button>
@@ -57,18 +58,38 @@
           </button>
         </div>
         <div class="preview-bar">
-          <h2 id="screen-title">Темы лаунчера</h2>
-          <div class="themes" role="group" aria-label="Тема на скриншоте">
+          <h2 id="screen-title">Попробуй лаунчер</h2>
+          <div class="themes" role="group" aria-label="Тема демоверсии">
             <button type="button" data-theme="default" aria-pressed="true">Стандартная</button>
             <button type="button" data-theme="inventory" aria-pressed="false">Inventory</button>
             <button type="button" data-theme="glass" aria-pressed="false">Dynamic Glass</button>
             <button type="button" data-theme="inventory-glass" aria-pressed="false">Inventory Glass</button>
           </div>
-          <a href="/skins" hidden>Открыть галерею скинов →</a>
         </div>
-        <a class="preview" href="/screens/default.png" target="_blank" rel="noopener" title="Открыть в полном размере">
-          <img width="1264" height="800" loading="lazy" src="/screens/default.png" alt="Главная страница лаунчера · Стандартная тема">
-        </a>
+        <div class="demo" id="demo">
+          <div class="demo-tools">
+            <p id="demo-label" role="status">Загрузка демоверсии…</p>
+            <button type="button" id="reset-demo" title="Вернуть исходные сборки и настройки">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg>Сбросить
+            </button>
+            <div class="pan" hidden>
+              <button type="button" aria-label="Показать левую часть лаунчера" data-pan="-1">←</button>
+              <button type="button" aria-label="Показать правую часть лаунчера" data-pan="1">→</button>
+            </div>
+            <button type="button" id="expand-demo" aria-expanded="false" aria-controls="demo-window">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg><span>Развернуть</span>
+            </button>
+          </div>
+          <div class="demo-scroll" id="demo-window">
+            <div class="demo-canvas">
+              <iframe title="Интерактивная демоверсия Minecraft Launcher" loading="lazy" src="/demo/ui/index.html"></iframe>
+            </div>
+          </div>
+        </div>
+        <div class="demo-note">
+          <p>Сборки и моды здесь пробные. Изменения сбросятся при перезагрузке страницы. Для запуска игры нужен лаунчер для Windows.</p>
+          <a href="/skins">Галерея скинов →</a>
+        </div>
       </section>
       <section class="wrap guide" id="versions">
         <h2>Какую версию выбрать?</h2>

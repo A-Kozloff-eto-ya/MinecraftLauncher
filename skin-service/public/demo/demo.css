@@ -1,0 +1,5 @@
+/* Browser controls live outside the desktop viewport. */
+#window-controls { display: none; }
+.chrome-drag { cursor: default; }
+#toast { pointer-events: none; }
+body { user-select: none; }

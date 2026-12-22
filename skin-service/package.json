@@ -7,6 +7,9 @@
     "node": "24.x"
   },
   "scripts": {
+    "build": "node scripts/build-demo.mjs",
+    "predeploy": "npm run build",
+    "deploy": "vercel deploy",
     "test": "node --test"
   },
   "dependencies": {
