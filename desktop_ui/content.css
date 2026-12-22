@@ -119,6 +119,20 @@ button.result-title:hover { color: var(--green-text) }
 .mods-pane.is-pinned { min-height: calc(100dvh - var(--title-height) - 20px) }
 .mods-controls { position: sticky; top: 0; z-index: 1; background: var(--base); padding: 10px 0 var(--space-4) }
 .mods-controls .toolbar { margin-bottom: var(--space-3) }
+.detail-body .content-tabs {margin:0 0 6px}
+.pack-pane .toolbar {gap:8px}
+.pack-pane .toolbar .search {min-width:150px}
+#pack-hint {font-size:14px;line-height:1.45}
+.pack-row .meta {font-size:13px}
+.pack-row .mod-row-actions {max-width:65%;flex-wrap:wrap}
+.pack-row .mod-row-actions .btn {max-width:100%}
+.pack-row .btn-label {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pack-row .mod-state {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pack-row .mod-state::before {flex-shrink:0}
+@media (max-width:780px) {
+ .pack-row {flex-wrap:wrap}
+ .pack-row .mod-row-actions {width:100%;max-width:none}
+}
 .mod-options { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-2); padding:var(--space-2); background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-panel) }
 .mod-options .select-trigger { min-height:35px; padding:7px 13px; font-size:13px }
 .mods-actions { padding-right:4px; gap:var(--space-2) }

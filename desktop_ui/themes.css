@@ -700,7 +700,7 @@
   & [data-glyph=maximize] {--symbol:9}
 
   /* Some actions use a generic close or download outline in the other themes. */
-  & :is([data-do=delete],[data-do=backups],[data-do=trash],[data-do=removeMod]) > svg {
+  & :is([data-do=delete],[data-do=backups],[data-do=trash],[data-do=removeMod],[data-do=removePack]) > svg {
    --motion:item-frames;mask:none;
    background:url(theme-items.svg) right top/700% 1300% no-repeat;
   }

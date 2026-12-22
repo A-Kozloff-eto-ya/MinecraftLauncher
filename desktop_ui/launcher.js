@@ -8,6 +8,7 @@ import {createUpdater} from './updater.js';
 import {alignOverlayPixel,closeSelect,mountSelects} from './overlays.js';
 import {AvatarView} from './avatar_view.js';
 import {createCatalog} from './catalog.js';
+import {contentTabs,createPackContent} from './pack_content.js';
 import {createModContent} from './mod_content.js';
 import {attr,checkbox,collator,cover,empty,esc,field,fold,foot,head,ico,input,loaderNames,
         loaders,loading,logo,media,opt,search,section,select} from './ui.js';
@@ -19,14 +20,15 @@ const mutate=new Set(['coverEdit','play','playWithoutSkins','create','createModd
 for(const name of ['worldPlay','worldCopy','worldRestore','recoverWorld','worldSave','deleteBackup','historyUndo','packPlan','restoreBuild','purgeBuild','importPreferences','exportPreferences','createPortable'])mutate.add(name);
 const btn=(label,glyph,a,key,kind='',disabled=false,title=label)=>`<button type="button" class="btn ${kind}" ${attr(a,key)} ${mutate.has(a)?'data-lock':''} ${disabled||mutate.has(a)&&locked()?'disabled':''} title="${esc(title)}" aria-label="${esc(title)}">${glyph?ico(glyph):''}${label?`<span class="btn-label">${esc(label)}</span>`:''}</button>`;
 const routes={home:['Играть','triangle'],discover:['Каталог','compass'],skins:['Персонаж','shirt'],settings:['Настройки','settings'],detail:['Сборка','cube']};
-const s={route:'home',detail:null,tab:'overview',profiles:[],recent:[],selected:null,nickname:'Player',activity:{},reduceMotion:false,
+for(const name of ['packEnable','packDisable','packUp','packDown','removePack','packVersions','packUpdates','importPacks'])mutate.add(name);
+const s={route:'home',detail:null,tab:'overview',contentKind:'mod',profiles:[],recent:[],selected:null,nickname:'Player',activity:{},reduceMotion:false,
  query:'',sort:'recent',view:'grid',target:'', catalog:{...catalogFilters('mod'),serial:0,hits:[],seen:new Set(),installed:new Set(),total:0,offset:0},
  mods:null,modUndo:null,modQuery:'',modNames:new Set(),modConflictJump:null,appearance:null,look:null,avatar:{},walking:true};
 let history=[['home',null]], index=0, toastTimer, cancelModal, lastActivity, booted=false, settingsReady=false;
 let profilesById=new Map();
 const by=id=>profilesById.get(id), selected=()=>by(s.selected), current=()=>by(s.detail);
 const locked=()=>Boolean(s.activity.running||s.activity.busy);
-const tracked=new Set(['create_portable','world_copy','world_recovery','restore_world','world_backup','verify_backup','pack_plan','purge_build','versions','create','play','repair','copy','delete','import_build','export_build','import_mods','export_mods',
+const tracked=new Set(['pack_updates','pack_versions','pack_version_plan','import_packs','create_portable','world_copy','world_recovery','restore_world','world_backup','verify_backup','pack_plan','purge_build','versions','create','play','repair','copy','delete','import_build','export_build','import_mods','export_mods',
  'project','install','toggle_mod','remove_mod','mod_versions','mod_recognize','mod_version_plan','mod_version_undo','mod_updates','mod_updates_plan','commit','skin_add','skin_copy_default','skin_edit','skin_cape','skin_delete','skin_equip','settings']);
 let outstanding=0,pollTimer,observing=false;
 function scheduleActivity(delay){
@@ -284,7 +286,7 @@ function detail(){
  <div class="detail-body">${detailBody(p)}</div></section>`;
 }
 function detailBody(p){
- if(s.tab==='content')return content(p);
+ if(s.tab==='content')return contentTabs(s.contentKind)+(s.contentKind==='mod'?content(p):packContent.pane());
  const runtime=p.loader==='vanilla'&&s.skinService?(p.runtime&&p.runtime!=='vanilla'?
   'Для общих скинов используется '+loaders[p.runtime]+'.':'Для общих скинов лаунчер может подобрать Fabric или Forge.'):'';
  if(s.tab==='overview')return section(p.installed?'check':'download',p.installed?'Сборка готова к игре':'Первый запуск',`<p>${p.installed?'Нажми «Играть», чтобы запустить эту сборку.':'Лаунчер скачает файлы Minecraft, Java и нужный загрузчик при первом запуске.'}</p>`
@@ -405,7 +407,7 @@ function render(animate=false){
   modHeader.parentElement.classList.toggle('is-pinned',pinned);
   modHeaderSize.observe(modHeader);
  }
- artwork.sync();paintModRows();
+ artwork.sync();paintModRows();packContent.paint();
  if(s.route==='discover'&&s.catalog.visibility==='installed'){
   for(const id of ['catalog-category','catalog-sort'])if($('#'+id))$('#'+id).disabled=true;
  }
@@ -419,10 +421,11 @@ function mountAvatar(){
   stageAvatar=new AvatarView($('#avatar'),s.avatar);stageAvatar.walk(motionAllowed()&&s.walking);
   previewLook(stageAvatar,s.look);
 }
-async function switchBuildTab(key){
+async function switchBuildTab(key,kind=s.contentKind){
  const body=$('.detail-body',main),p=current();
  if(!body||!p)return;
- if(s.tab!==key){
+ if(s.tab!==key||kind!==s.contentKind){
+  if(kind!==s.contentKind){packContent.reset();s.contentKind=kind;}
   const previous=indicatorBounds($('.tabs button[aria-current=true] .tab-indicator',main));
   closeSelect();modHeaderSize.disconnect();modList.clear();
   s.tab=key;
@@ -439,7 +442,10 @@ async function switchBuildTab(key){
   paintModRows();mountSelects(body);
   moveIndicator(previous,$('.tabs button[aria-current=true] .tab-indicator',main));
  }
- if(key==='content')await reloadMods();
+ if(key==='content'){
+  if(s.contentKind==='mod')await reloadMods();
+  else await packContent.reload();
+ }
 }
 async function navigate(route,id=null,push=true){
  if(route==='detail'&&!by(id)){route='home';id=null;}
@@ -448,9 +454,10 @@ async function navigate(route,id=null,push=true){
  const changed=s.route!==route||s.detail!==detail||(kind&&kind!==s.catalog.kind);
  if(changed)s.modConflictJump=null;
  if(changed&&s.route==='discover')leaveCatalog();
- if(changed&&s.route==='detail')releaseMods();
+ if(changed&&s.route==='detail'){releaseMods();packContent.reset();}
  if(push&&changed){history=[...history.slice(0,index+1),[route,id]];index++;}
  if(route==='detail'&&s.detail!==id){
+  s.contentKind=by(id).loader==='vanilla'?'resourcepack':'mod';
   s.tab='overview';s.mods=null;s.modUndo=null;s.modNames.clear();s.modQuery='';s.modFilter='all';s.filtered=null;s.selected=id;
   s.packTarget=id;
   if(by(id).loader!=='vanilla')s.target=id;
@@ -742,7 +749,10 @@ function discardStalePlan(plan,kind,identifier){
  if(plan?.token)rpc('cancel',{token:plan.token}).catch(()=>{});
  return true;
 }
+const packContent=createPackContent({$,s,btn,rpc,notify,modal,closeModal,pickFiles,confirmPlan,navigate,dialog});
 const actions={
+ ...packContent.actions,
+ contentKind:kind=>switchBuildTab('content',kind),
  coverEdit:artwork.edit,
  packKind:kind=>{if(kind!==s.catalog.kind&&Object.hasOwn(catalogKinds,kind))return navigate('discover',kind);},
  async packPlan(project){
@@ -980,6 +990,7 @@ document.addEventListener('input',e=>{
   filterLibrary();
  }
  if(x.id==='mod-search'){s.modQuery=x.value;modList.search(s.mods?.length,filterModRows);}
+ if(x.id==='pack-search')packContent.filter(x.value);
  if(x.id==='catalog-search')queueSearch(x.value);
 });
 document.addEventListener('change',e=>{
@@ -1030,6 +1041,10 @@ window.launcherDrop=async files=>{
  if(s.route==='skins'){
   const png=files.find(path=>/\.png$/i.test(path));
   try{if(png)await addLook(png);else notify('Перетащи скин в формате PNG.',true);}catch(e){reportError(e);}
+  return;
+ }
+ if(p&&s.route==='detail'&&s.tab==='content'&&s.contentKind!=='mod'){
+  try{await packContent.importPacks(files);}catch(e){reportError(e);}
   return;
  }
  if(!p||p.loader==='vanilla'){notify('Выбери сборку с загрузчиком модов.',true);return;}

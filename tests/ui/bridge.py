@@ -52,7 +52,10 @@ def run(root):
         hits = [{"project_id": "demoShader", "title": "Test Shader"}] if ["project_type:shader"] in facets else []
         return {"hits": hits, "total_hits": len(hits)}
     app.api.search_projects = search
-    app.api.versions_by_hash = lambda hashes: {digest: {"project_id": "demoShader", "files": [
+    import desktop_packs
+    desktop_packs.fetch_json = lambda *args, **kwargs: [dict(id="demoShader", title="Test Shader", project_type="shader")]
+    app.api.versions_by_hash = lambda hashes: {digest: {"project_id": "demoShader", "id": "demoV",
+        "version_number": "1.0", "date_published": "2026-01-01", "files": [
         {"filename": "original.zip", "hashes": {"sha512": digest}}]}} if hashes == [digest] else {}
     exports = root / "exports"
     exports.mkdir()
@@ -62,6 +65,7 @@ def run(root):
     allowed = {"file_places", "file_browse", "cover_preview", "cover_shots", "cover_image", "cover_save","snapshot", "select", "activity", "mods", "health", "worlds", "world_backup", "restore_world",
                "mod_icons", "backups", "verify_backup", "world_recovery", "statistics", "downloads", "cancel", "cancel_operation",
                "search", "cancel_search", "theme", "appearance", "avatar_textures"}
+    allowed.update({"packs", "pack_change"})
     for line in sys.stdin:
         seq, command, args = json.loads(line)
         if command == "file_browse":

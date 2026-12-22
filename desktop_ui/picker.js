@@ -7,13 +7,14 @@ const pickerConfig={
  build_import:['Импорт сборки','Архив ZIP или модпак (.mrpack)'],
  build_export:['Сохранить сборку','Архив ZIP'],
  mod_import:['Добавить моды','JAR, ZIP, RAR или 7z'],
+ pack_import:['Добавить наборы','Архивы ZIP'],
  mod_export:['Сохранить моды','Архив ZIP'],
  texture:['Выбрать текстуру','Изображение PNG'],
  java:['Выбрать Java','Исполняемый файл java.exe или javaw.exe'],
 };
 function pickFiles(purpose,{filename='',initial}={}){
  return new Promise(resolve=>{
-  const [title,format]=pickerConfig[purpose],saving=purpose.endsWith('_export'),multiple=purpose==='mod_import';
+  const [title,format]=pickerConfig[purpose],saving=purpose.endsWith('_export'),multiple=['mod_import','pack_import'].includes(purpose);
   const folder=purpose==='portable',confirmLabel=folder?'Выбрать папку':saving?'Сохранить':'Открыть';
   let page=null,picked=new Set(),places=[],replaceTarget=null,serial=0,limit=120,browsing=false;
   const done=choice=>{closeModal(true);resolve(choice);};

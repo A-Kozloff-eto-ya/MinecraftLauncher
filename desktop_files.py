@@ -15,6 +15,7 @@ FORMATS = {
     "build_import": (".zip", ".mrpack"),
     "build_export": (".zip",),
     "mod_import": (".jar", ".zip", ".rar", ".7z"),
+    "pack_import": (".zip",),
     "mod_export": (".zip",),
     "texture": (".png",),
     "java": (".exe",),

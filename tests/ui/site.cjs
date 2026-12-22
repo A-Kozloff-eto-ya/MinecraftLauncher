@@ -10,6 +10,10 @@ const root="https://launcher.test";
  try{
   const page=await browser.newPage({viewport:{width:1440,height:1000}});
   const errors=[];
+  const requests=[];
+  let offline=false;
+  const projectData={project_id:"demo1234",slug:"map",project_type:"mod",title:"Test Map",author:"Author",
+   description:"Live result",display_categories:["adventure"],downloads:12345,icon_url:"https://cdn.modrinth.com/icon.png"};
   assert.deepEqual(readFileSync(resolve(site,"favicon.ico")),readFileSync(resolve(site,"../../assets/launcher.ico")));
   assert.deepEqual(readFileSync(resolve(site,"demo/ui/brand/256.png")),readFileSync(resolve(site,"../../desktop_ui/brand/256.png")));
   page.on("pageerror",error=>errors.push(String(error)));
@@ -17,6 +21,16 @@ const root="https://launcher.test";
   page.setDefaultTimeout(4500);
   await page.route("**/*",route=>{
    const url=new URL(route.request().url()),path=url.pathname;
+   if(url.origin===root && path==="/api/modrinth"){
+    const params=Object.fromEntries(url.searchParams);
+    requests.push(params);
+    if(offline)return route.fulfill({json:{unavailable:true}});
+    if(params.project)return route.fulfill({json:{...projectData,
+     body:'**Details** <span style="color: red">Info</span> ![Caption](https://external.test/image.png)',
+     gallery:[{url:"https://cdn.modrinth.com/sample.png"}]}});
+    return route.fulfill({json:{hits:[{...projectData,project_type:params.kind}],total_hits:1}});
+   }
+   if(url.origin==="https://cdn.modrinth.com")return route.fulfill({path:resolve(site,"demo/ui/brand/256.png")});
    if(url.origin!==root || path.startsWith("/api/") || path.startsWith("/csl/")){
     errors.push("Unexpected request "+url);
     return route.abort();
@@ -57,8 +71,43 @@ const root="https://launcher.test";
    await click(".feature [data-do=open]");
    await click("[data-do=tab][data-key=content]");
    await click("[data-do=toggleMod]");
+   const chooseContent=kind=>click('[data-do=contentKind][data-key='+kind+']');
+   await chooseContent("shader");
+   await find(".pack-row [data-do=packEnable]").waitFor();
+   assert.equal(await ui.locator(".pack-row").count(),2);
+   const shader=await find("[data-do=packEnable]").getAttribute("data-key");
+   await click("[data-do=packEnable]");
+   await find('[data-do=packDisable][data-key="'+shader+'"]').waitFor();
+   assert.equal(await ui.locator("[data-do=packDisable]").count(),1);
+   await click("[data-do=packUpdates]");
+   await ui.getByText("Обновить до 1.1").first().click();
+   await find("#pack-version + .select-trigger").waitFor();
+   await submit();await find("#dialog h2").filter({hasText:"1.1"}).waitFor();await submit();
+   await find(".pack-row .meta").filter({hasText:"1.1"}).waitFor();
+   await chooseContent("resourcepack");
+   await find("[data-do=packDown]:enabled").waitFor();
+   const first=await find(".pack-row .result-title").textContent();
+   await click("[data-do=packDown]:enabled");
+   await ui.locator(".pack-row .result-title").nth(1).filter({hasText:first}).waitFor();
+   await click("[data-do=importPacks]");
+   await click(".picker-row");await submit();await find("#dialog h2").filter({hasText:"Добавить наборы"}).waitFor();await submit();
+   await find('[data-do=removePack][data-key="Aurora.zip"]').waitFor();
+   await find("#pack-search").fill("Aurora");
+   assert.equal(await ui.locator(".pack-row").count(),1);
+   await click("[data-do=removePack]");await submit();
+   await find(".pack-row").waitFor({state:"detached"});
+   await chooseContent("mod");
+   await find("#mod-results .installed-result").waitFor();
    await click("#sections [data-do=discover]");
+   await find(".catalog-result .mod-image.has-image").waitFor();
+   assert.equal(await find(".result-title").textContent(),"Test Map");
+   assert.equal(requests[0].version,"1.21.1");
+   assert.equal(requests[0].loader,"fabric");
+   assert.equal(await page.locator("#demo-label").textContent(),"Демо · Modrinth");
    await click(".result-title");
+   await find("#dialog .gallery img").waitFor();
+   assert.match(await find(".project-copy").textContent(),/Details Info Caption/);
+   assert.equal(requests.at(-1).project,projectData.project_id);
    await click("#bookmark");
    await close();
    const install=find("#catalog-results [data-do=install]");
@@ -67,10 +116,26 @@ const root="https://launcher.test";
    await find('[data-project="'+project+'"][data-installed=true]').waitFor();
    for(const kind of ["modpack","shader","resourcepack"]){
     await click('[data-do=packKind][data-key='+kind+']');
-    await find(".catalog-result").waitFor();
+    await find(".result-list:not([inert]) .catalog-result").waitFor();
+    assert.equal(requests.at(-1).kind,kind);
+    assert.equal(requests.at(-1).loader,undefined);
+    assert.equal(requests.at(-1).version,kind==="modpack"?undefined:"1.21.1");
     assert.equal(await ui.locator(".filters .modpack-note").count(),kind==="modpack"?1:0);
     assert.equal(await ui.locator(".filters #catalog-target + .select-trigger").count(),kind==="modpack"?0:1);
    }
+   offline=true;
+   await click('[data-do=packKind][data-key=mod]');
+   await find('[data-project="P7dR8mSH"]').waitFor();
+   assert.match(await page.locator("#demo-label").textContent(),/Показаны примеры/);
+   await click('[data-project="P7dR8mSH"] .result-title');
+   await find("#bookmark").waitFor();
+   assert.match(await find(".project-copy").textContent(),/Полное описание временно недоступно/);
+   await close();
+   offline=false;
+   await find("#catalog-search").fill("Test Map");
+   await find('[data-project="demo1234"][data-installed=true]').waitFor();
+   assert.equal(requests.at(-1).q,"Test Map");
+   assert.equal(await page.locator("#demo-label").textContent(),"Демо · Modrinth");
    await page.locator("[data-screen=character]").click();
    await find("#avatar[data-ready=true]").waitFor();
    await click('[data-do=skinPreview][data-key="game-alex"]');

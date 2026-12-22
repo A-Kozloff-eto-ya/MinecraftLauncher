@@ -20,7 +20,7 @@ import metadata_store
 import portable
 from appearance import AppearanceStore
 from desktop_appearance import AppearanceCommands, SKIN_ERRORS
-from desktop_catalog import PackCatalog
+from desktop_packs import PackManager
 from desktop_covers import Covers, CoverCommands, cover_summary
 from desktop_tools import BuildTools
 from world_backups import find_world
@@ -60,7 +60,7 @@ def recommended_memory(total):
     return min(4096, max(1024, (total // 512) * 256)) if total else 4096
 
 
-class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCommands):
+class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackManager, ModCommands):
     def __init__(self, base: Path, service_config=PROJECT / "skin-service.json"):
         self.base = base
         self.updater = LauncherUpdater(base, PORTABLE or installed_directory(), portable_mode=bool(PORTABLE))
@@ -124,6 +124,7 @@ class Desktop(CoverCommands, AppearanceCommands, BuildTools, PackCatalog, ModCom
         self.library_lock = threading.Lock()
         self.mod_caches = {}
         self.pack_projects = {}
+        self.pack_details = {}
         self.pending = None
         self.pending_lock = threading.Lock()
         self.mod_update_scan = None

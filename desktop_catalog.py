@@ -177,8 +177,8 @@ class PackCatalog:
                     finish_operation()
                     return record_pack(target, kind, project, file, existing=True)
                 lines.append(f"{target.name} → {KINDS[kind]}")
-                lines.append("Включи набор в настройках игры." if kind == "resourcepack" else
-                             "Для шейдера нужен совместимый загрузчик шейдеров, например Iris. Включи набор в игре.")
+                lines.append("Включи ресурспак в сборке → Контент → Ресурспаки." if kind == "resourcepack" else
+                             "Выбери шейдер в сборке → Контент → Шейдеры. Для работы нужен Iris или аналог.")
             else:
                 lines.append("Будет создана отдельная сборка. Сначала проверь состав архива.")
             def download(_):

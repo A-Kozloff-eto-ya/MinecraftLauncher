@@ -15,9 +15,19 @@ const label = document.querySelector("#demo-label");
 const expand = document.querySelector("#expand-demo");
 const pan = document.querySelector(".pan");
 const initial = { screen: "builds", theme: "default" };
-let queued = {}, ready = false, expanded = false;
+let queued = {}, ready = false, expanded = false, catalogSource = "";
 
-function mark({ screen, theme }) {
+function updateLabel() {
+  if (!ready) return;
+  const text = catalogSource ? "Демо · " + catalogSource : !pan.hidden
+    ? "Листай стрелками или поверни экран."
+    : "Демо · Открывай меню и меняй настройки";
+  if (label.textContent !== text) label.textContent = text;
+}
+
+function mark({ screen, theme, source = "" }) {
+  catalogSource = source;
+  updateLabel();
   for (const button of screens) button.setAttribute("aria-pressed", button.dataset.screen === screen);
   for (const button of themes) button.setAttribute("aria-pressed", button.dataset.theme === theme);
 }
@@ -44,9 +54,7 @@ function fit() {
   frame.style.height = height + "px";
   frame.style.transform = "scale(" + scale + ")";
   pan.hidden = scale * width <= available + 1;
-  if (ready) label.textContent = !pan.hidden
-    ? "Листай стрелками или поверни экран."
-    : "Демо · Открывай меню и меняй настройки";
+  updateLabel();
 }
 
 function setExpanded(value) {

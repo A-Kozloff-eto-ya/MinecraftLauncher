@@ -1,4 +1,5 @@
 import { initLibrary, invoke } from "./library.js";
+import { source } from "./modrinth.js";
 import { applyTheme } from "./ui/themes.js";
 
 await initLibrary();
@@ -9,10 +10,15 @@ const routes = { builds: "home", catalog: "discover", character: "skins" };
 function syncParent() {
   const screen = Object.keys(routes).find(key => routes[key] === s.route);
   window.frameElement?.dispatchEvent(new CustomEvent("launcher-view", {
-    detail: { screen: s.route === "detail" ? "builds" : screen, theme: s.theme }
+    detail: { screen: s.route === "detail" ? "builds" : screen, theme: s.theme,
+      source: screen === "catalog" && s.catalog.visibility !== "installed" ? source : "" }
   }));
 }
 
+window.addEventListener("catalog-source", syncParent);
+document.addEventListener("change", event => {
+  if (event.target.id === "catalog-visibility") syncParent();
+});
 new MutationObserver(syncParent).observe(document.querySelector("#main"), { childList: true });
 new MutationObserver(syncParent).observe(document.documentElement, { attributeFilter: ["data-theme"] });
 
@@ -46,7 +52,7 @@ document.addEventListener("keydown", event => {
 }, true);
 const needsDesktop = new Set([
   "importBuild", "exportBuild", "importMods", "exportMods", "importPreferences", "exportPreferences",
-  "folder", "modFolder", "skinCape", "pickJava", "updateRelease"
+  "folder", "modFolder", "packFolder", "skinCape", "pickJava", "updateRelease"
 ]);
 document.addEventListener("click", event => {
   const action = event.target.closest("[data-do]")?.dataset.do;

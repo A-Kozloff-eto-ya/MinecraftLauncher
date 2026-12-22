@@ -1,5 +1,6 @@
 import version from "./ui/version.js";
 import projects from "./projects.js";
+import { byProject, cancelSearch, project, search } from "./modrinth.js";
 import samples from "./looks.js";
 
 // Only this tab owns the simulated launcher data. Never forward a command to a desktop or skin service.
@@ -8,7 +9,7 @@ const names = { fabric: "Fabric", forge: "Forge", neoforge: "NeoForge", vanilla:
 const releases = ["1.21.4", "1.21.1", "1.21", "1.20.6", "1.20.4", "1.20.1", "1.19.4", "1.19.2"];
 const profiles = [], trash = [], activity = {};
 const state = {
-  profiles, activity, nickname: "Player", memory: "4096", recommendedMemory: 6144, java: "",
+  profiles, activity, demo: true, nickname: "Player", memory: "4096", recommendedMemory: 6144, java: "",
   theme: "default", autoUpdate: false, reduceMotion: false, recent: [], skinService: false,
   launcherUpdate: { current: version, supported: true, phase: "current" }
 };
@@ -41,7 +42,22 @@ function mod(item, version = "1.0.0") {
     enabled: true, version, versioned: true, icon: item.icon_url };
 }
 
-// The demo catalogue is intentionally local. Use the same pixel art as the launcher.
+function pack(item, enabled = false) {
+  return { name: item.title, project: item.project_id, file: item.slug + ".zip", kind: item.project_type,
+    enabled, icon: item.icon_url, version: "1.0", stamp: String(++serial) };
+}
+
+function demoPacks(data, kind) {
+  return data.packs.filter(item => item.kind === kind).sort((a, b) => Number(b.enabled) - Number(a.enabled));
+}
+
+function packFile(data, args) {
+  const found = data.packs.find(x => x.kind === args.kind && x.file === args.filename && x.stamp === args.stamp);
+  if (!found) throw Error("Набор изменился. Открой список заново.");
+  return found;
+}
+
+// The initial builds and offline examples work even before the first catalog request.
 export async function initLibrary() {
   const sheet = new Image();
   sheet.src = "theme-items.svg";
@@ -66,6 +82,13 @@ export async function initLibrary() {
   for (const [i, [name, loader, version, count]] of builds.entries()) {
     const id = create({ name, loader, version });
     const data = contents.get(id);
+    if (!i) {
+      for (const kind of ["shader", "resourcepack"]) {
+        const examples = projects.filter(x => x.project_type === kind);
+        data.packs.push(...examples.slice(0, kind === "shader" ? 2 : 3).map((item, index) =>
+          pack(item, index === 0 || (kind === "resourcepack" && index === 1))));
+      }
+    }
     data.mods = projects.slice(0, count).map((item, index) => mod(item, ["0.110.0","0.6.1","1.8.1","1.7.2","15.0.1"][index]));
     if (count > 2) data.mods[2].enabled = false;
     data.worlds = ["Северный порт", "Город в горах", "Острова"].slice(0, i ? 1 : 3)
@@ -118,9 +141,10 @@ function changeVersions(data, selected) {
 function run(cmd, a) {
   const id = a.identifier || state.selected;
   const p = find(id), data = contents.get(id);
-  const item = projects.find(x => x.project_id === a.project);
+  const item = byProject(a.project);
   const look = looks.find(l => l.id === a.look);
-  const installed = () => data ? [...data.mods.map(m => m.project), ...data.packs] : [];
+  const installed = () => !data ? [] : a.kind && a.kind !== "mod"
+    ? demoPacks(data, a.kind).map(m => m.project).filter(Boolean) : data.mods.map(m => m.project);
   switch (cmd) {
     case "snapshot": return state;
     case "activity": return activity;
@@ -163,6 +187,8 @@ function run(cmd, a) {
     case "cover_image": return "covers/8.webp";
     case "file_places": return [{ name: "Примеры", path: "Демо" }];
     case "file_browse": {
+      if (a.purpose === "pack_import") return { path: "Демо", parent: null,
+        entries: ["Aurora.zip", "Forest.zip"].map(name => ({ name, path: name, folder: false })) };
       const name = a.purpose === "cover" ? "Горное озеро.webp" : "Путник.png";
       return { path: "Демо", parent: null, entries: [{ name, path: "Демо/" + name, folder: false }] };
     }
@@ -184,16 +210,15 @@ function run(cmd, a) {
         else library.favorites[a.project] = a.title;
       }
       return library;
-    case "project": return { ...item, body: "**Автор** · " + item.author + "\n\n**Категории** · " + item.display_categories.join(", ") };
-    case "search": {
-      const hits = projects.filter(x => x.project_type === a.kind &&
-        (!a.category || x.categories.includes(a.category)) &&
-        [x.title, x.author, x.description].some(v => v.toLowerCase().includes(a.query.toLowerCase())));
-      if (a.sort === "downloads") hits.sort((x, y) => y.downloads - x.downloads);
-      if (a.sort === "newest" || a.sort === "updated") hits.reverse();
-      return { hits: hits.slice(a.offset), total_hits: hits.length, installed: installed() };
+    case "project": return project(a.project);
+    case "open_catalog_link": {
+      const url = new URL(a.url);
+      if (url.protocol !== "https:" || url.username || url.password) throw Error("Ссылка недоступна в демо.");
+      window.open(url.href, "_blank", "noopener,noreferrer");
+      return;
     }
-    case "cancel_search": return;
+    case "search": return search(a, p).then(result => ({ ...result, installed: a.kind === "modpack" ? [] : installed() }));
+    case "cancel_search": return cancelSearch(a.request);
     case "install": case "pack_plan": return plan("Установить " + item.title, "Установить", () => {
       if (a.kind === "modpack") {
         return { confirm: true, ...plan("Создать сборку", "Создать", values =>
@@ -204,7 +229,7 @@ function run(cmd, a) {
         p.modCount = data.mods.length;
         return { installed: installed(), modCount: p.modCount };
       }
-      data.packs.push(a.project);
+      if (!installed().includes(a.project)) data.packs.push(pack(item));
       return { installed: item.title };
     });
     case "commit": {
@@ -214,6 +239,50 @@ function run(cmd, a) {
       return apply(a.values);
     }
     case "cancel": if (pending?.token === a.token) pending = null; return;
+    case "packs": return { items: demoPacks(data, a.kind), engine: "iris" };
+    case "pack_change": {
+      const current = packFile(data, a);
+      if (a.action === "remove") data.packs.splice(data.packs.indexOf(current), 1);
+      else if (a.action === "up" || a.action === "down") {
+        const active = demoPacks(data, a.kind).filter(x => x.enabled);
+        const neighbor = active[active.indexOf(current) + (a.action === "up" ? -1 : 1)];
+        if (!neighbor) return;
+        const i = data.packs.indexOf(current), j = data.packs.indexOf(neighbor);
+        [data.packs[i], data.packs[j]] = [neighbor, current];
+      } else {
+        if (a.kind === "shader") for (const x of demoPacks(data, a.kind)) x.enabled = false;
+        current.enabled = a.action === "enable";
+        if (current.enabled) data.packs.unshift(...data.packs.splice(data.packs.indexOf(current), 1));
+      }
+      return;
+    }
+    case "pack_updates": {
+      const items = demoPacks(data, a.kind);
+      return { updates: items.filter(x => x.project && x.version !== "1.1").map(x => ({
+        file: x.file, stamp: x.stamp, version: "1.1"
+      })), local: items.filter(x => !x.project).length };
+    }
+    case "pack_versions": {
+      const current = packFile(data, a);
+      if (!current.project) throw Error("В каталоге нет точного совпадения для этого ZIP.");
+      return { title: current.name, current: current.version, versions: ["1.1", "1.0", "0.9"]
+        .filter(id => id !== current.version).map(id => ({ id, version: id })) };
+    }
+    case "pack_version_plan": {
+      const current = packFile(data, a);
+      return plan(current.name + " · " + a.version, "Установить", () => {
+        current.version = a.version;
+        current.stamp = String(++serial);
+      });
+    }
+    case "import_packs": {
+      if (demoPacks(data, a.kind).some(item => a.paths.includes(item.file))) throw Error("Набор уже есть в сборке.");
+      return plan("Добавить наборы", "Добавить", () => {
+        for (const file of a.paths) data.packs.push({ name: file.slice(0, -4), file,
+          kind: a.kind, enabled: false, stamp: String(++serial) });
+        return a.paths.length;
+      });
+    }
     case "mods": return { mods: data.mods, undo: data.history[0] };
     case "mod_icons": return {};
     case "toggle_mod": {
@@ -274,7 +343,7 @@ function run(cmd, a) {
 
 export async function invoke(cmd, args = {}) {
   try {
-    return { ok: true, data: structuredClone(run(cmd, args)) };
+    return { ok: true, data: structuredClone(await run(cmd, args)) };
   } catch (error) {
     return { ok: false, error: error.message };
   }
