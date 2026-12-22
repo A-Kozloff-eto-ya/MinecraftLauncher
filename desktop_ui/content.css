@@ -21,9 +21,15 @@
 .filters { grid-template-columns: minmax(0,1fr) }
 .filters .select-trigger { border-radius: 10px; padding-inline: 12px; gap: 8px; background: #1b2126 }
 .filters .select-trigger[aria-expanded=true] { border-color: var(--green-text); background: var(--green-bg) }
-.filters #catalog-target + .select-trigger, .catalog-new { height: 58px; padding: 8px 11px }
-.catalog-new { display:flex; align-items:center; gap:10px; color:var(--green-text); border:1px dashed var(--border); border-radius:10px }
-.catalog-new svg { width:20px; height:20px }
+.filters #catalog-target + .select-trigger { height: 58px; padding: 8px 11px }
+.modpack-note {
+  display: flex; align-items: center; gap: 12px; margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line);
+  color: var(--fg); font-size: 14px; line-height: 1.45; text-wrap: balance;
+}
+.modpack-note::before {
+  content: ""; flex: 0 0 26px; height: 26px;
+  background: url(theme-items.svg) left top/700% 1300% no-repeat; image-rendering: pixelated;
+}
 .catalog-select { padding: 8px; border-radius: 15px }
 .catalog-select .select-option { min-height: 40px; padding: 9px 12px; border-radius: 9px }
 .catalog-select .select-option[aria-selected=true]::after {

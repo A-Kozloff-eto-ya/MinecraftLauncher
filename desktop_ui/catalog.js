@@ -104,7 +104,7 @@ export function createCatalog({$,s,by,selected,btn,rpc,handle}){
   if(!standalone&&!profiles.length)return `<section class="page catalog-page">${hero}${empty('cube',mods?'Нужна сборка с загрузчиком':'Нужна сборка',
    mods?'Создай сборку с Fabric, Forge или NeoForge, чтобы устанавливать совместимые моды.':'Создай сборку, в которую будут установлены наборы.',
    btn('Создать сборку','plus',mods?'createModded':'create',undefined,'primary'))}</section>`;
-  const target=standalone?`<div class="field"><span>Сборка</span><div class="catalog-new">${ico('plus')}Новая сборка</div></div>`:
+  const target=standalone?`<p class="modpack-note">Каждый модпак устанавливается как отдельная сборка.</p>`:
    field('Сборка',select('catalog-target',profiles.map(x=>[x.id,x.name+(names.get(x.name)>1?' · '+x.id.slice(0,6):'')]),catalogTarget()?.id));
   const categories=Object.entries(info.categories).sort((a,b)=>collator.compare(a[1],b[1]));
   return `<section class="page catalog-page">${hero}

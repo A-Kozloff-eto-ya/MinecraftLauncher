@@ -3,7 +3,7 @@ export const catalogKinds={
   categories:{adventure:'Приключения',cursed:'Хоррор и странности',decoration:'Декор',economy:'Экономика',equipment:'Снаряжение',food:'Еда',
  'game-mechanics':'Механики',library:'Библиотека',magic:'Магия',management:'Управление',minigame:'Мини-игры',mobs:'Мобы',optimization:'Оптимизация',
  social:'Общение',storage:'Хранение',technology:'Технологии',transportation:'Транспорт',utility:'Утилиты',worldgen:'Генерация мира'}},
- modpack:{label:'Модпаки',icon:'box',noun:'модпака',placeholder:'Поиск модпаков',hint:'Каждый модпак устанавливается как отдельная сборка.',
+ modpack:{label:'Модпаки',icon:'box',noun:'модпака',placeholder:'Поиск модпаков',hint:'Готовые наборы модов и настроек для Minecraft.',
   categories:{adventure:'Приключения',challenging:'Повышенная сложность',combat:'Бои','kitchen-sink':'Всё в одном',lightweight:'Лёгкие',
    magic:'Магия',multiplayer:'Сетевая игра',optimization:'Оптимизация',quests:'Задания',technology:'Технологии'}},
  shader:{label:'Шейдеры',icon:'sun',noun:'шейдера',placeholder:'Поиск шейдеров',hint:'По версии игры. Для запуска понадобится поддержка шейдеров.',

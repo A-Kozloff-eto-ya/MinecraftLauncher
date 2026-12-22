@@ -68,6 +68,8 @@ const root="https://launcher.test";
    for(const kind of ["modpack","shader","resourcepack"]){
     await click('[data-do=packKind][data-key='+kind+']');
     await find(".catalog-result").waitFor();
+    assert.equal(await ui.locator(".filters .modpack-note").count(),kind==="modpack"?1:0);
+    assert.equal(await ui.locator(".filters #catalog-target + .select-trigger").count(),kind==="modpack"?0:1);
    }
    await page.locator("[data-screen=character]").click();
    await find("#avatar[data-ready=true]").waitFor();

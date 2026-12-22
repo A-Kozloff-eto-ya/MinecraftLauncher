@@ -89,7 +89,6 @@
  & .settings-page .foot .btn {min-height:35px;padding:6px 12px}
  & .settings-page .section:not(:first-child) .foot .btn {flex:1 1 43%;padding:6px 8px;font-size:13px}
  & .catalog-result .btn {padding-inline:7px}
- & .catalog-new svg {width:34px;height:34px;padding:5px;flex:none}
  & .skin-shelf .skin-tile-name {text-align:center}
  & .skin-scene,& .skin-editor-scene {--art:linear-gradient(#12141522,#0f151979),url(covers/14.webp) center/cover}
  & .skin-scene p {color:white;text-shadow:0 1px 3px #111}
@@ -155,9 +154,7 @@
  }
  & .catalog-result[data-installed=true] .btn {color:var(--green-text);background:var(--green-bg)}
  & .library-top .section-title span,& .instance-title small.truncate {color:var(--muted)}
- & .library-tools .segmented,& .search,& .filters .select-trigger,& .catalog-new {background:var(--field);box-shadow:var(--edge);border:0}
- & .catalog-new {border-radius:var(--radius-control);color:var(--fg);font-weight:600}
- & .catalog-new svg {color:var(--green-text);background:var(--green-bg);border-radius:9px}
+ & .library-tools .segmented,& .search,& .filters .select-trigger {background:var(--field);box-shadow:var(--edge);border:0}
  & .library-tools .segmented .btn {background:transparent;box-shadow:none}
  & .library-tools .segmented .btn[aria-pressed=true] {background:#fff3}
  & .instance-grid .instance {background:var(--surface)}
@@ -331,7 +328,7 @@
  & .library-tools .segmented {gap:3px;padding:3px;border:0;background:#25252a}
  & .library-tools .segmented .btn.icon {border:0;box-shadow:none;background:transparent;color:#eee}
  & .library-tools .segmented .btn.icon[aria-pressed=true] {background:var(--face);color:var(--label);box-shadow:var(--bevel)}
- & .select-trigger,& .catalog-new,& .search,& .field input:not([type=checkbox]) {
+ & .select-trigger,& .search,& .field input:not([type=checkbox]) {
   color:#fff;background:var(--field);box-shadow:var(--recess);border:0;border-radius:0;
  }
  & .select-trigger:hover {filter:brightness(1.3)}
@@ -376,11 +373,6 @@
  & .catalog-tabs {background:none;border:none;padding:0;gap:5px}
  & .catalog-hero {padding:14px 18px;margin-bottom:14px}
  & .catalog-tab {font-size:15px;height:38px}
- & .catalog-new {font:15px/1.25 var(--pixel)}
- & .catalog-new svg {
-  color:var(--green);background:var(--rail);box-shadow:var(--recess);
-  stroke-linecap:butt;stroke-width:4;shape-rendering:crispEdges;
- }
  & .catalog-result[data-installed=true] .btn:disabled {background:#254735;color:#bcf5ba;border:0;box-shadow:none}
  & .catalog-result .result-title {font-size:18px}
  & .catalog-result .summary {color:var(--description)}
@@ -761,9 +753,10 @@
  & .slot-item::before {position:absolute;inset:7px;width:36px;height:36px;z-index:-1}
 }
 @media (prefers-reduced-motion:no-preference) {
+ :root:not(.reduce-motion) .modpack-note:hover::before {animation:item-frames .78s steps(12) 1}
  :root[data-theme^=inventory]:not(.reduce-motion) {
   @media (forced-colors:none) {
-   & :is(button:enabled,.search,.section h3,.dialog-symbol,.feature .edition,.empty-box,.catalog-new,.meta span):is(:hover,:focus-visible,:focus-within)
+   & :is(button:enabled,.search,.section h3,.dialog-symbol,.feature .edition,.empty-box,.meta span):is(:hover,:focus-visible,:focus-within)
      > :is(svg[data-glyph],.select-arrow),
    & .skin-tile:is(:hover,:focus-visible) .skin-add-symbol svg {
     animation:var(--motion,item-frames) .78s steps(12) 1;

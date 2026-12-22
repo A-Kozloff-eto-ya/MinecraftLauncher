@@ -526,13 +526,13 @@ const server=uiServer();
    return Math.abs((row.left-panel.left)-(panel.right-row.right))<1;
   }),'Short lists should have equal padding on both sides');
   await page.keyboard.press('Escape');
-  const targetStyle=el=>{
-   const style=getComputedStyle(el);
-   return [el.offsetWidth,el.offsetHeight,style.backgroundColor,style.border,style.borderRadius,style.boxShadow];
-  };
-  const target=await page.locator('#catalog-target + .select-trigger').evaluate(targetStyle);
+  await page.locator('#catalog-target + .select-trigger').waitFor();
   await click('[data-do=packKind][data-key=modpack]');
-  assert.deepEqual(await page.locator('.catalog-new').evaluate(targetStyle),target,'Modpack target should match the build field');
+  const note=page.locator('.filters p.modpack-note');
+  await note.waitFor();
+  assert.equal(await page.locator('#catalog-target').count(),0);
+  assert.equal(await note.textContent(),'Каждый модпак устанавливается как отдельная сборка.');
+  assert.match(await note.evaluate(el=>getComputedStyle(el,'::before').backgroundImage),/theme-items\.svg/);
   assert.deepEqual(errors,[]);
   console.log('OK Python bridge, archive, restore, diagnosis and search;',mounted,'mounted of 1000 mods');
  }finally{
